@@ -1,0 +1,73 @@
+import "@/lib/env";
+import { connection } from "next/server";
+import { RunPanel } from "@/components/RunPanel";
+import { sql } from "@/lib/db";
+import { dt, RUN_STATUS, RUN_TYPE, SCOPE, usd } from "@/lib/format";
+
+const TONE: Record<string, string> = { done: "green", failed: "red", running: "blue", queued: "blue", canceled: "", cancel_requested: "amber" };
+
+export default async function Runs() {
+  await connection();
+  const runs = await sql()`select * from runs order by id desc limit 50`;
+  const audit = await sql()`select * from audit_log order by id desc limit 15`;
+  const schedule = process.env.SCHEDULE_LABEL ?? "매주 월요일 02:00 (KST) · GitHub Actions";
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>수집 실행·이력</h1>
+          <div className="sub">정기 수집: {schedule}</div>
+        </div>
+      </div>
+      <div className="stack">
+        <RunPanel />
+        <div className="card">
+          <h2>최근 수집 이력</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th><th>유형</th><th>범위</th><th>점수 반영</th><th>상태</th><th className="num">진행</th>
+                <th className="num">비용</th><th>실행자</th><th>시작</th><th>종료</th>
+              </tr>
+            </thead>
+            <tbody>
+              {runs.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.id}</td>
+                  <td>{RUN_TYPE[r.run_type]}</td>
+                  <td>{SCOPE[r.scope]}</td>
+                  <td>{r.official ? <span className="badge blue">공식</span> : <span className="badge">참고</span>}</td>
+                  <td>
+                    <span className={`badge ${TONE[r.status] ?? ""}`}>{RUN_STATUS[r.status]}</span>
+                    {r.error && <div className="sub" title={r.error}>{String(r.error).split("\n")[0].slice(0, 60)}</div>}
+                  </td>
+                  <td className="num">{r.done_count}/{r.total_count}{r.failed_count ? ` (실패 ${r.failed_count})` : ""}</td>
+                  <td className="num">{usd(r.cost_usd)}</td>
+                  <td>{r.requested_by}</td>
+                  <td>{dt(r.started_at ?? r.created_at)}</td>
+                  <td>{dt(r.finished_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="card">
+          <h2>감사 로그</h2>
+          <table>
+            <tbody>
+              {audit.map((a) => (
+                <tr key={a.id}>
+                  <td style={{ width: 140 }}>{dt(a.created_at)}</td>
+                  <td style={{ width: 100 }}>{a.actor}</td>
+                  <td style={{ width: 120 }}>{a.action}</td>
+                  <td className="sub">{JSON.stringify(a.detail)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  );
+}

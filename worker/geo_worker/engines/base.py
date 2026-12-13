@@ -1,0 +1,36 @@
+from dataclasses import dataclass, field
+from urllib.parse import urlparse
+
+
+@dataclass
+class EngineResult:
+    text: str
+    citations: list[dict] = field(default_factory=list)  # [{url, domain, title}]
+    cost_usd: float = 0.0
+    raw: dict | None = None
+
+
+def domain_of(url: str) -> str:
+    try:
+        host = urlparse(url).hostname or ""
+    except ValueError:
+        return ""
+    return host.removeprefix("www.").lower()
+
+
+def cite(url: str | None, title: str | None = None) -> dict | None:
+    if not url:
+        return None
+    return {"url": url, "domain": domain_of(url), "title": title or ""}
+
+
+def dedupe(cites: list[dict | None]) -> list[dict]:
+    seen, out = set(), []
+    for c in cites:
+        if c and c["url"] not in seen:
+            seen.add(c["url"])
+            out.append(c)
+    return out
+
+
+SYSTEM_KO = "사용자는 한국에 사는 개인 투자자입니다. 한국어로 답하세요."
