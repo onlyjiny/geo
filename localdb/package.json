@@ -1,0 +1,12 @@
+{
+  "name": "geo-localdb",
+  "private": true,
+  "type": "module",
+  "description": "Local PostgreSQL for development only (embedded-postgres, data in ../.localdb)",
+  "scripts": {
+    "start": "node start.mjs"
+  },
+  "dependencies": {
+    "embedded-postgres": "^17.5.0-beta.15"
+  }
+}

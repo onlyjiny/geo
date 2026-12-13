@@ -53,27 +53,35 @@ GEO Score는 요구사항 §4.10의 가중치를 쓰되, 데모에 없는 **AI �
 
 ## 1. 로컬에서 실행
 
-필요: Node 22, [uv](https://docs.astral.sh/uv/), PostgreSQL 하나 (Neon 무료 DB 권장 — 로컬 설치 불필요)
+필요: Node 22, [uv](https://docs.astral.sh/uv/). DB는 저장소 안의 `localdb/`가 로컬 PostgreSQL을 띄워 주므로 따로 설치하지 않아도 됩니다(데이터는 `.localdb/`, 커밋 안 됨).
 
 ```bash
 cp .env.example .env
 ```
 
-`.env`에서 `DATABASE_URL`을 넣습니다. 처음에는 `MOCK_MODE=1` 그대로 두면 API 키 없이 가짜 답변으로 전체 흐름을 확인할 수 있습니다.
+`.env`는 기본값으로 로컬 DB(`127.0.0.1:54329`)와 `MOCK_MODE=1`(API 키 없이 가짜 답변)을 씁니다.
+
+터미널 1 — DB (켜 둔 채로 둡니다):
 
 ```bash
-cd worker && uv sync && uv run geo-worker init-db
+npm --prefix localdb install && npm --prefix localdb start
 ```
+
+터미널 2 — 테이블 생성 후 데모 데이터 1회 수집:
 
 ```bash
-uv run geo-worker run
+cd worker && uv sync && uv run geo-worker init-db && uv run geo-worker run
 ```
+
+터미널 3 — 관리자 화면:
 
 ```bash
-cd ../web && npm install && npm run dev
+cd web && npm install && npm run dev -- -p 3100
 ```
 
-http://localhost:3000 을 엽니다. `.env`의 `LOCAL_WORKER=1`이면 화면의 "지금 수집 실행"이 이 컴퓨터에서 워커를 띄웁니다.
+http://localhost:3100 을 엽니다. `.env`의 `LOCAL_WORKER=1`이면 화면의 "지금 수집 실행"이 이 컴퓨터에서 워커를 띄웁니다. DB를 처음부터 다시 만들려면 DB를 끄고 `.localdb/` 폴더를 지운 뒤 다시 시작합니다.
+
+Neon DB를 쓰려면 `.env`의 `DATABASE_URL`만 Neon의 pooled 연결 문자열로 바꾸면 됩니다.
 
 실제 수집으로 바꾸려면 `MOCK_MODE=0`으로 두고 쓸 엔진의 키를 넣습니다. 비용 확인용으로 먼저 프롬프트 1개만 실행해 보세요 (프롬프트 상세 → 수동 실행).
 

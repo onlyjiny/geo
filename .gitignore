@@ -17,3 +17,7 @@ __pycache__/
 
 # local tooling
 .claude/
+
+# local dev DB (PGlite)
+.localdb/
+localdb/node_modules/
