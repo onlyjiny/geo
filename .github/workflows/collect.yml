@@ -25,6 +25,9 @@ jobs:
         working-directory: worker
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # Decrypts the API keys entered on the admin site's settings page (same value as on Vercel).
+      SETTINGS_SECRET: ${{ secrets.SETTINGS_SECRET }}
+      # Optional: keys can also come from repository secrets; a key saved on the settings page wins.
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -42,6 +45,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync --frozen
+      - name: Prepare database (idempotent; creates tables and demo data on first run)
+        run: uv run geo-worker init-db
       - name: Run collection
         env:
           RUN_ID: ${{ github.event.inputs.run_id }}

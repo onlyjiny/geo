@@ -25,11 +25,12 @@ REQUIRES = {
     "claude_api": lambda: bool(config.env("ANTHROPIC_API_KEY")),
 }
 
-DISABLED = {c.strip() for c in (config.env("DISABLED_ENGINES", "") or "").split(",") if c.strip()}
+def disabled() -> set[str]:
+    return {c.strip() for c in (config.env("DISABLED_ENGINES", "") or "").split(",") if c.strip()}
 
 
 def available(code: str) -> bool:
-    if code in DISABLED:
+    if code in disabled():
         return False
     return config.MOCK_MODE or REQUIRES[code]()
 

@@ -13,6 +13,7 @@ type Estimate = {
   monthUsedUsd: number;
   monthBudgetUsd: number;
   overBudget: boolean;
+  mock?: boolean;
 };
 type Active = {
   run: { id: number; status: string; total_count: number; done_count: number; failed_count: number; scope: string } | null;
@@ -153,7 +154,7 @@ export function RunPanel({ compact = false, promptIds = [] }: { compact?: boolea
             <tr><td>대상</td><td className="num">프롬프트 {est.prompts}개 × 엔진 {est.engines.length}개 × {est.samples}회</td></tr>
             <tr><td>호출 수</td><td className="num">{est.calls.toLocaleString()}건</td></tr>
             <tr><td>예상 시간</td><td className="num">약 {est.minutes}분</td></tr>
-            <tr><td>예상 비용</td><td className="num">약 ${est.costUsd.toFixed(2)}</td></tr>
+            <tr><td>예상 비용</td><td className="num">{est.mock ? "$0 (목업 모드)" : `약 $${est.costUsd.toFixed(2)}`}</td></tr>
             <tr>
               <td>이번 달 사용</td>
               <td className="num">${est.monthUsedUsd.toFixed(2)} / ${est.monthBudgetUsd.toFixed(0)}</td>
@@ -161,7 +162,8 @@ export function RunPanel({ compact = false, promptIds = [] }: { compact?: boolea
           </tbody>
         </table>
       )}
-      {est && est.engines.length === 0 && <div className="notice">켜진 엔진이 없습니다. 설정 화면에서 API 키 상태를 확인하세요.</div>}
+      {est?.mock && <div className="notice">목업 모드입니다. 실제 AI 엔진을 호출하지 않고 가짜 답변으로 흐름만 확인합니다. 설정 → 수집 모드에서 바꿀 수 있습니다.</div>}
+      {est && est.engines.length === 0 && <div className="notice">켜진 엔진이 없습니다. 설정 화면에서 API 키를 입력하세요.</div>}
       {est?.overBudget && <div className="error">이번 달 사용 한도를 넘어 실행할 수 없습니다.</div>}
       <div>
         <button className="btn primary" onClick={start} disabled={busy || !est || est.overBudget || est.calls === 0}>

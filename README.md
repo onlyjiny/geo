@@ -59,7 +59,7 @@ GEO Score는 요구사항 §4.10의 가중치를 쓰되, 데모에 없는 **AI �
 cp .env.example .env
 ```
 
-`.env`는 기본값으로 로컬 DB(`127.0.0.1:54329`)와 `MOCK_MODE=1`(API 키 없이 가짜 답변)을 씁니다.
+`.env`는 기본값으로 로컬 DB(`127.0.0.1:54329`)와 `MOCK_MODE=1`(API 키 없이 가짜 답변)을 씁니다. 화면에서 API 키를 저장하려면 `SETTINGS_SECRET=`에 `openssl rand -base64 32` 결과를 넣으세요.
 
 터미널 1 — DB (켜 둔 채로 둡니다):
 
@@ -83,7 +83,7 @@ http://localhost:3100 을 엽니다. `.env`의 `LOCAL_WORKER=1`이면 화면의 
 
 Neon DB를 쓰려면 `.env`의 `DATABASE_URL`만 Neon의 pooled 연결 문자열로 바꾸면 됩니다.
 
-실제 수집으로 바꾸려면 `MOCK_MODE=0`으로 두고 쓸 엔진의 키를 넣습니다. 비용 확인용으로 먼저 프롬프트 1개만 실행해 보세요 (프롬프트 상세 → 수동 실행).
+실제 수집으로 바꾸려면 화면의 **설정**에서 API 키를 입력하고 수집 모드를 '실제 수집'으로 저장합니다(`.env`의 `SETTINGS_SECRET`이 있어야 키를 저장할 수 있습니다). 비용 확인용으로 먼저 프롬프트 1개만 실행해 보세요 (프롬프트 상세 → 수동 실행). 프롬프트는 **프롬프트** 화면에서 추가·수정·삭제(복원 가능)·수집 제외·세트 이동을 할 수 있습니다.
 
 ### 워커 명령
 | 명령 | 설명 |
@@ -97,29 +97,42 @@ Neon DB를 쓰려면 `.env`의 `DATABASE_URL`만 Neon의 pooled 연결 문자열
 
 ## 2. 무료 호스팅에 배포
 
-### Neon (DB)
-1. https://neon.tech 에서 프로젝트 생성 (리전: AWS Asia Pacific Singapore 등 가까운 곳)
-2. **Pooled** connection string을 복사해 `DATABASE_URL`로 사용
-3. 로컬에서 `uv run geo-worker init-db` 한 번 실행
+API 키는 배포 후 관리자 화면의 **설정 → API 키**에서 입력합니다. 키는 `SETTINGS_SECRET`으로 암호화되어 DB에 저장되고, 수집 워커(GitHub Actions)가 같은 값으로 풀어 씁니다. 그래서 배포할 때 넣는 비밀값은 아래 세 가지뿐입니다.
 
-### GitHub Actions (수집 워커)
-저장소 Settings → Secrets and variables → Actions
+| 값 | 어디에 | 만드는 법 |
+|---|---|---|
+| `DATABASE_URL` | GitHub Secrets, Vercel | Neon의 **Pooled** connection string |
+| `SETTINGS_SECRET` | GitHub Secrets, Vercel (**같은 값**) | 터미널에서 `openssl rand -base64 32` |
+| `ADMIN_USERS` | Vercel | `이름:비밀번호` (여러 명은 쉼표로 구분). **없으면 누구나 접속 가능** |
 
-- **Secrets:** `DATABASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `PERPLEXITY_API_KEY`, `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` (쓰는 것만)
-- **Variables (선택):** `MOCK_MODE`, `SAMPLES`, `DISABLED_ENGINES`, `ANALYSIS_MODEL`, `CLAUDE_ENGINE_MODEL`
+### ① Neon (DB)
+1. https://neon.tech 가입 → 프로젝트 생성 (리전: AWS Asia Pacific (Singapore) 등 가까운 곳)
+2. Connect → **Pooled connection** 문자열 복사 → `DATABASE_URL`
 
-정기 실행은 매주 월요일 02:00(KST)입니다(`collect.yml`의 cron). Actions 탭에서 `collect` → Run workflow로 직접 실행할 수도 있습니다.
+테이블은 ②의 첫 수집 실행 때 자동으로 만들어집니다(`init-db`는 여러 번 실행해도 안전).
 
-### Vercel (관리자 화면)
-1. Vercel에서 이 저장소를 Import, **Root Directory = `web`**
-2. Environment Variables:
-   - `DATABASE_URL`
-   - `ADMIN_USERS`=`이름:비밀번호` (**필수**: 없으면 누구나 접속 가능)
-   - `GITHUB_TOKEN`: fine-grained token, 이 저장소만, 권한 **Actions: Read and write**
-   - `GITHUB_REPO`=`onlyjiny/geo`
-   - `MONTHLY_BUDGET_USD`, `SAMPLES` (선택)
+### ② GitHub Actions (수집 워커)
+1. 저장소 Settings → Secrets and variables → Actions → **New repository secret**: `DATABASE_URL`, `SETTINGS_SECRET`
+2. Actions 탭 → `collect` → **Run workflow** (입력 비워 두기) → DB 생성 + 목업 수집 1회
+
+정기 실행은 매주 월요일 02:00(KST)입니다(`collect.yml`의 cron).
+
+### ③ Vercel (관리자 화면)
+1. https://vercel.com 가입(GitHub 계정으로) → Add New → Project → 이 저장소 Import
+2. **Root Directory = `web`** (Framework는 Next.js 자동 인식)
+3. Environment Variables: `DATABASE_URL`, `SETTINGS_SECRET`, `ADMIN_USERS`
    - `LOCAL_WORKER`는 넣지 않습니다.
-3. Deploy
+4. Deploy → 발급된 주소(`https://<프로젝트>.vercel.app`)로 접속, `ADMIN_USERS`의 이름·비밀번호로 로그인
+
+### ④ 화면에서 설정
+설정 화면에서:
+1. **GitHub 토큰** 입력 — '지금 실행' 버튼이 GitHub Actions 수집을 시작할 때 씁니다.
+   GitHub → Settings → Developer settings → Fine-grained tokens → 저장소 `onlyjiny/geo`만, 권한 **Actions: Read and write**
+2. 쓸 엔진의 **API 키** 입력 (Anthropic·OpenAI·Gemini·Perplexity·DataForSEO 중 필요한 것)
+3. **수집 모드**를 '실제 수집'으로 바꾸고 저장
+4. 프롬프트 상세에서 프롬프트 1개만 먼저 실행해 비용과 응답을 확인
+
+키를 GitHub Secrets(`ANTHROPIC_API_KEY` 등)에 넣어도 동작하지만, 화면에서 저장한 값이 우선합니다.
 
 ## 3. 비용 관리
 - 각 API 콘솔에서 **월 사용 한도**를 꼭 설정하세요. 화면의 `MONTHLY_BUDGET_USD`는 이 앱의 추정치로만 막습니다.

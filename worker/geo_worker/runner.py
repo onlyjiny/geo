@@ -73,10 +73,10 @@ def process(run_id: int) -> None:
 def _process(c, run: dict, enabled: list[str]) -> None:
     run_id = run["id"]
     if run["scope"] == "selected" and run["prompt_ids"]:
-        prompts = c.execute("select * from prompts where id = any(%s) and active", (run["prompt_ids"],)).fetchall()
+        prompts = c.execute("select * from prompts where id = any(%s) and deleted_at is null", (run["prompt_ids"],)).fetchall()
     else:
         prompts = c.execute(
-            "select * from prompts where project_id=%s and set_type=%s and active order by id",
+            "select * from prompts where project_id=%s and set_type=%s and active and deleted_at is null order by id",
             (run["project_id"], run["scope"] if run["scope"] != "selected" else "core"),
         ).fetchall()
     codes = [e for e in (run["engine_codes"] or enabled) if e in enabled]

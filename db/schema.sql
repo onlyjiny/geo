@@ -128,3 +128,18 @@ create table if not exists audit_log (
   detail      jsonb,
   created_at  timestamptz not null default now()
 );
+
+-- Settings edited in the admin site (API keys, mode, models). Secret values are
+-- AES-256-GCM encrypted with SETTINGS_SECRET; web and worker share that secret.
+-- A row here overrides the same-named environment variable.
+create table if not exists app_settings (
+  key         text primary key,
+  value       text not null,
+  secret      boolean not null default false,
+  updated_by  text,
+  updated_at  timestamptz not null default now()
+);
+
+-- Prompt management: deleted prompts are kept (past responses reference them) but hidden.
+alter table prompts add column if not exists deleted_at timestamptz;
+alter table prompts add column if not exists updated_at timestamptz;

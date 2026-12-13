@@ -7,9 +7,10 @@ import { dt } from "@/lib/format";
 
 const RISK: Record<string, [string, string]> = { risk: ["위험", "red"], caution: ["주의", "amber"] };
 
-export default async function PromptDetail({ params }: { params: Promise<{ id: string }> }) {
+export default async function PromptDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string }> }) {
   await connection();
   const id = Number((await params).id);
+  const { msg } = await searchParams;
   const [prompt] = await sql()`select * from prompts where id = ${id}`;
   if (!prompt) notFound();
   const [run] = await sql()`
@@ -34,12 +35,21 @@ export default async function PromptDetail({ params }: { params: Promise<{ id: s
           <h1>{prompt.text}</h1>
           <div className="sub">
             {prompt.product_group} · {prompt.intent} · 중요도 {Number(prompt.importance).toFixed(1)}
+            {` · ${prompt.set_type === "core" ? "핵심 세트" : "탐색 세트"}`}
             {run && ` · 수집 #${run.id} (${run.official ? "공식" : "참고"}) ${dt(run.finished_at ?? run.created_at)}`}
           </div>
+          <div className="row" style={{ marginTop: 6 }}>
+            {prompt.deleted_at && <span className="badge red">삭제됨</span>}
+            {!prompt.deleted_at && !prompt.active && <span className="badge">수집 제외</span>}
+          </div>
         </div>
+        {!prompt.deleted_at && <Link className="btn" href={`/prompts/${id}/edit`}>수정</Link>}
       </div>
       <div className="stack">
-        <RunPanel promptIds={[id]} />
+        {msg && <div className="notice">{msg}</div>}
+        {prompt.deleted_at
+          ? <div className="notice">삭제된 프롬프트입니다. 프롬프트 → 삭제됨 목록에서 복원할 수 있습니다.</div>
+          : <RunPanel promptIds={[id]} />}
         {rows.length === 0 && <div className="card">아직 수집된 응답이 없습니다.</div>}
         {rows.map((r) => (
           <div className="card stack" key={r.id}>

@@ -63,3 +63,8 @@ insert into prompts (project_id, text, product_group, intent, importance, set_ty
  (1, '레버리지 ETF 위험성', '펀드·ETF', '정보', 0.5, 'explore'),
  (1, '증권사 MTS 앱 순위', '주식 거래', '비교·추천', 0.8, 'explore')
 on conflict (project_id, text) do nothing;
+
+-- A fresh demo database starts in mock mode; switch to real collection on the settings page
+-- after entering API keys. (Never overwrites a value saved later.)
+insert into app_settings (key, value, secret, updated_by) values ('MOCK_MODE', '1', false, 'seed')
+on conflict (key) do nothing;

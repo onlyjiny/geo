@@ -1,7 +1,7 @@
 import argparse
 import logging
 
-from . import config, db, runner
+from . import config, db, runner, settings
 
 
 def main() -> None:
@@ -20,6 +20,11 @@ def main() -> None:
 
     if args.cmd == "init-db":
         db.init_db(seed=not args.no_seed)
+
+    with db.conn() as c:  # admin-site settings (API keys, mode) override the environment
+        settings.apply_from_db(c)
+
+    if args.cmd == "init-db":
         with db.conn() as c:
             print("enabled engines:", runner.sync_engines(c) or "none (set API keys or MOCK_MODE=1)")
         print("database ready")
