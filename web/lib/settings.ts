@@ -5,6 +5,7 @@
 import "./env";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { sql } from "./db";
+import { ADAPTERS } from "./engines";
 
 export type Def = { key: string; label: string; secret: boolean; help?: string; placeholder?: string };
 
@@ -20,7 +21,9 @@ export const SECRET_DEFS: Def[] = [
 
 export const PLAIN_DEFS: Def[] = [
   { key: "MOCK_MODE", label: "수집 모드", secret: false },
-  { key: "SAMPLES", label: "질문당 반복 횟수", secret: false, help: "같은 질문을 엔진마다 몇 번 물을지 (1–5)" },
+  { key: "SAMPLES", label: "반복 샘플 수", secret: false, help: "같은 질문을 엔진마다 몇 번 물을지 (1–5). 엔진별로 따로 정할 수도 있습니다" },
+  { key: "CONCURRENCY", label: "동시 실행", secret: false, help: "한 번에 보내는 요청 수 (1–8)" },
+  { key: "RETRIES", label: "실패 시 재시도", secret: false, help: "실패한 요청을 다시 시도하는 횟수 (0–3, 5초·15초·45초 간격)" },
   { key: "MONTHLY_BUDGET_USD", label: "월 사용 한도 (USD)", secret: false, help: "예상 비용이 한도를 넘으면 수동 실행을 막습니다" },
   { key: "DISABLED_ENGINES", label: "끈 엔진", secret: false },
   { key: "ANALYSIS_MODEL", label: "분석 모델", secret: false, help: "응답 분석에 쓰는 Claude 모델" },
@@ -34,6 +37,8 @@ export const PLAIN_DEFS: Def[] = [
 export const DEFAULTS: Record<string, string> = {
   MOCK_MODE: "0",
   SAMPLES: "3",
+  CONCURRENCY: "4",
+  RETRIES: "2",
   MONTHLY_BUDGET_USD: "100",
   DISABLED_ENGINES: "",
   ANALYSIS_MODEL: "claude-opus-5-5",
@@ -150,29 +155,21 @@ export async function remove(k: string) {
   await sql()`delete from app_settings where key = ${k}`;
 }
 
-// Mirrors worker/geo_worker/engines REQUIRES: an engine is on when its credentials exist (or mock mode).
-const REQUIRES: Record<string, string[]> = {
-  chatgpt_web: ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"],
-  google_aio_web: ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"],
-  google_aimode_web: ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"],
-  gemini_web: ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"],
-  chatgpt_api: ["OPENAI_API_KEY"],
-  gemini_api: ["GEMINI_API_KEY"],
-  perplexity_api: ["PERPLEXITY_API_KEY"],
-  claude_api: ["ANTHROPIC_API_KEY"],
-};
+type EngineRow = { code: string; adapter: string | null; active: boolean };
 
-export function engineReady(code: string, s: Record<string, string>): boolean {
+/** Mirrors worker engines.available(): turned on, adapter known, credentials present (or mock mode). */
+export function engineReady(e: EngineRow, s: Record<string, string>): boolean {
   const off = s.DISABLED_ENGINES.split(",").map((x) => x.trim()).filter(Boolean);
-  if (off.includes(code)) return false;
-  return s.MOCK_MODE === "1" || (REQUIRES[code] ?? []).every((k) => Boolean(s[k]));
+  const a = ADAPTERS[e.adapter ?? e.code];
+  if (!e.active || off.includes(e.code) || !a) return false;
+  return s.MOCK_MODE === "1" || a.keys.every((k) => Boolean(s[k]));
 }
 
-/** Recompute engines.enabled after keys or mode change. */
+/** Recompute engines.enabled after keys, mode or engine changes. */
 export async function syncEngines() {
   const s = await effective();
-  const codes = (await sql()`select code from engines`).map((r) => r.code as string);
-  const on = codes.filter((c) => engineReady(c, s));
+  const rows = await sql()<EngineRow[]>`select code, adapter, active from engines`;
+  const on = rows.filter((e) => engineReady(e, s)).map((e) => e.code);
   await sql()`update engines set enabled = (code = any(${on}))`;
   return on;
 }

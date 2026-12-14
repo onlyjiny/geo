@@ -162,7 +162,7 @@ export function RunPanel({ compact = false, promptIds = [] }: { compact?: boolea
           </tbody>
         </table>
       )}
-      {est?.mock && <div className="notice">목업 모드입니다. 실제 AI 엔진을 호출하지 않고 가짜 답변으로 흐름만 확인합니다. 설정 → 수집 모드에서 바꿀 수 있습니다.</div>}
+      {est?.mock && <div className="notice">목업 모드입니다. 실제 AI 엔진을 호출하지 않고 가짜 답변으로 흐름만 확인합니다. 설정 → API 키·수집 모드에서 바꿀 수 있습니다.</div>}
       {est && est.engines.length === 0 && <div className="notice">켜진 엔진이 없습니다. 설정 화면에서 API 키를 입력하세요.</div>}
       {est?.overBudget && <div className="error">이번 달 사용 한도를 넘어 실행할 수 없습니다.</div>}
       <div>

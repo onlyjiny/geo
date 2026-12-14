@@ -143,3 +143,73 @@ create table if not exists app_settings (
 -- Prompt management: deleted prompts are kept (past responses reference them) but hidden.
 alter table prompts add column if not exists deleted_at timestamptz;
 alter table prompts add column if not exists updated_at timestamptz;
+
+-- ---------------------------------------------------------------------------
+-- Settings screens (brand entity, competitors, engines, schedules)
+-- ---------------------------------------------------------------------------
+
+-- Brand entity (FR-SET-02) and competitors (FR-SET-03). Matching terms used on every
+-- answer = name + name_en + aliases + variants. products: own products/services.
+alter table brands add column if not exists name_en    text;
+alter table brands add column if not exists variants   text[] not null default '{}';
+alter table brands add column if not exists products   text[] not null default '{}';
+alter table brands add column if not exists tracked    boolean not null default true;
+alter table brands add column if not exists created_at timestamptz not null default now();
+alter table brands add column if not exists updated_at timestamptz;
+
+-- Own products/services found in an answer.
+alter table analyses add column if not exists products text[] not null default '{}';
+
+-- Engines (FR-SET-05): adapter = which collector runs it, model = API model (null: default),
+-- active = turned on by the user (enabled additionally needs credentials), samples = override.
+alter table engines add column if not exists adapter    text;
+alter table engines add column if not exists model      text;
+alter table engines add column if not exists active     boolean not null default true;
+alter table engines add column if not exists samples    int;
+alter table engines add column if not exists builtin    boolean not null default false;
+alter table engines add column if not exists created_at timestamptz not null default now();
+update engines set adapter = code, builtin = true where adapter is null;
+
+-- Model version recorded per response (FR-COL-03).
+alter table responses add column if not exists model text;
+
+-- Collection schedules (FR-SET-06, FR-COL-01). Times are KST. The hourly GitHub Actions
+-- tick starts the schedules whose next_run_at has passed.
+create table if not exists schedules (
+  id            serial primary key,
+  project_id    int not null references projects(id) on delete cascade,
+  set_type      text not null check (set_type in ('core','explore')),
+  enabled       boolean not null default true,
+  frequency     text not null default 'weekly' check (frequency in ('daily','weekly','biweekly','monthly')),
+  weekday       int not null default 1 check (weekday between 1 and 7),   -- ISO: 1 = Monday
+  day_of_month  int not null default 1 check (day_of_month between 1 and 28),
+  hour          int not null default 2 check (hour between 0 and 23),
+  last_run_at   timestamptz,
+  last_run_id   int,
+  next_run_at   timestamptz,
+  updated_by    text,
+  updated_at    timestamptz,
+  unique (project_id, set_type)
+);
+
+-- One-time data upgrades for databases seeded before a feature existed.
+create table if not exists migrations (
+  name        text primary key,
+  applied_at  timestamptz not null default now()
+);
+
+do $$
+begin
+  if exists (select 1 from projects where id = 1)
+     and not exists (select 1 from migrations where name = 'settings_v1') then
+    update brands set name_en = 'Korea Investment & Securities',
+      variants = array['한국 투자증권','한국투자 증권','한국투자증궈','한투증권'],
+      products = array['중개형 ISA','연금저축','IRP','해외주식','공모주','채권','ELS','CMA']
+    where project_id = 1 and is_own and name_en is null;
+    insert into schedules (project_id, set_type, enabled, frequency, weekday, hour) values
+      (1, 'core', true, 'weekly', 1, 2),
+      (1, 'explore', false, 'biweekly', 3, 2)
+    on conflict (project_id, set_type) do nothing;
+    insert into migrations (name) values ('settings_v1');
+  end if;
+end $$;

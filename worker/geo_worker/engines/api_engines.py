@@ -7,12 +7,13 @@ from .base import SYSTEM_KO, EngineResult, cite, dedupe
 TIMEOUT = httpx.Timeout(180.0, connect=15.0)
 
 
-def openai_api(prompt: str) -> EngineResult:
+def openai_api(prompt: str, model: str | None = None) -> EngineResult:
+    model = model or config.OPENAI_MODEL
     r = httpx.post(
         "https://api.openai.com/v1/responses",
         headers={"Authorization": f"Bearer {config.env('OPENAI_API_KEY')}"},
         json={
-            "model": config.OPENAI_MODEL,
+            "model": model,
             "tools": [{"type": "web_search", "user_location": {"type": "approximate", "country": "KR"}}],
             "instructions": SYSTEM_KO,
             "input": prompt,
@@ -34,12 +35,13 @@ def openai_api(prompt: str) -> EngineResult:
     usage = data.get("usage") or {}
     # rough: $10/1k searches + tokens (mini-class pricing)
     cost = 0.01 + usage.get("input_tokens", 0) * 0.25e-6 + usage.get("output_tokens", 0) * 2e-6
-    return EngineResult("\n".join(texts), dedupe(cites), cost, {"id": data.get("id"), "usage": usage})
+    return EngineResult("\n".join(texts), dedupe(cites), cost, {"id": data.get("id"), "usage": usage, "model": data.get("model") or model})
 
 
-def gemini_api(prompt: str) -> EngineResult:
+def gemini_api(prompt: str, model: str | None = None) -> EngineResult:
+    model = model or config.GEMINI_MODEL
     r = httpx.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{config.GEMINI_MODEL}:generateContent",
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         headers={"x-goog-api-key": config.env("GEMINI_API_KEY") or ""},
         json={
             "systemInstruction": {"parts": [{"text": SYSTEM_KO}]},
@@ -63,15 +65,16 @@ def gemini_api(prompt: str) -> EngineResult:
         cites.append(c)
     usage = data.get("usageMetadata") or {}
     cost = usage.get("promptTokenCount", 0) * 0.3e-6 + usage.get("candidatesTokenCount", 0) * 2.5e-6
-    return EngineResult(text, dedupe(cites), cost, {"usage": usage})
+    return EngineResult(text, dedupe(cites), cost, {"usage": usage, "model": data.get("modelVersion") or model})
 
 
-def perplexity_api(prompt: str) -> EngineResult:
+def perplexity_api(prompt: str, model: str | None = None) -> EngineResult:
+    model = model or config.PERPLEXITY_MODEL
     r = httpx.post(
         "https://api.perplexity.ai/chat/completions",
         headers={"Authorization": f"Bearer {config.env('PERPLEXITY_API_KEY')}"},
         json={
-            "model": config.PERPLEXITY_MODEL,
+            "model": model,
             "messages": [{"role": "system", "content": SYSTEM_KO}, {"role": "user", "content": prompt}],
         },
         timeout=TIMEOUT,
@@ -83,7 +86,7 @@ def perplexity_api(prompt: str) -> EngineResult:
     cites = dedupe([cite(s.get("url"), s.get("title")) for s in results])
     usage = data.get("usage") or {}
     cost = (usage.get("cost") or {}).get("total_cost") or 0.005 + usage.get("total_tokens", 0) * 1e-6
-    return EngineResult(text, cites, float(cost), {"id": data.get("id"), "usage": usage})
+    return EngineResult(text, cites, float(cost), {"id": data.get("id"), "usage": usage, "model": data.get("model") or model})
 
 
 # Claude Opus 5.5 / Sonnet 5.5 list prices per token, for cost tracking.
@@ -100,11 +103,11 @@ def claude_cost(model: str, usage) -> float:
     return usage.input_tokens * pin + usage.output_tokens * pout + searches * 0.01
 
 
-def claude_api(prompt: str) -> EngineResult:
+def claude_api(prompt: str, model: str | None = None) -> EngineResult:
     import anthropic
 
     client = anthropic.Anthropic()
-    model = config.CLAUDE_ENGINE_MODEL
+    model = model or config.CLAUDE_ENGINE_MODEL
     messages = [{"role": "user", "content": prompt}]
     texts, cites, cost = [], [], 0.0
     for _ in range(4):  # continue on pause_turn (long server-tool turns)
@@ -133,4 +136,4 @@ def claude_api(prompt: str) -> EngineResult:
         if resp.stop_reason != "pause_turn":
             break
         messages = [messages[0], {"role": "assistant", "content": resp.content}]
-    return EngineResult("".join(texts), dedupe(cites), cost, {"model": model})
+    return EngineResult("".join(texts), dedupe(cites), cost, {"model": getattr(resp, "model", None) or model})

@@ -25,22 +25,35 @@ PHRASES = [
 RISKY = "{b} ELS는 원금 걱정 없이 확정 수익을 기대할 수 있습니다."
 
 
-def make(engine_code: str):
+def _brands(brands: list[dict] | None):
+    """Brands from the DB (name, a homepage URL, products) or the built-in demo list."""
+    if not brands:
+        return [(n, u, []) for n, u in BRANDS]
+    return [(b["name"], f"https://www.{b['domains'][0]}/" if b["domains"] else None, b.get("products") or [])
+            for b in brands]
+
+
+def make(engine_code: str, brands: list[dict] | None = None):
+    pool = _brands(brands)
+
     def run(prompt: str, sample_no: int = 1) -> EngineResult:
         time.sleep(float(config.env("MOCK_DELAY", "0") or 0))  # simulate network time
         seed = int(hashlib.md5(f"{engine_code}|{prompt}|{sample_no}".encode()).hexdigest(), 16)
         rnd = random.Random(seed)
-        picks = rnd.sample(BRANDS, rnd.randint(2, 5))
-        if "한국투자" in prompt and BRANDS[0] not in picks:
-            picks.insert(0, BRANDS[0])
+        picks = rnd.sample(pool, min(len(pool), rnd.randint(2, 5)))
+        if "한국투자" in prompt and pool[0] not in picks:
+            picks.insert(0, pool[0])
         lines = [f"'{prompt}'에 대한 답변입니다."]
-        for name, _ in picks:
-            lines.append(rnd.choice(PHRASES).format(b=name))
+        for name, _, products in picks:
+            line = rnd.choice(PHRASES).format(b=name)
+            if products and rnd.random() < 0.5:
+                line += f" 특히 {rnd.choice(products)} 관련 안내가 자세합니다."
+            lines.append(line)
         if rnd.random() < 0.05:
             lines.append(RISKY.format(b=picks[0][0]))
         lines.append("투자 전 상품 설명서와 손실 가능성을 확인하세요.")
-        cites = [cite(u, n) for n, u in picks if rnd.random() < 0.6]
+        cites = [cite(u, n) for n, u, _ in picks if u and rnd.random() < 0.6]
         cites.append(cite("https://www.fss.or.kr/", "금융감독원"))
-        return EngineResult("\n".join(lines), [c for c in cites if c], 0.0, {"mock": True})
+        return EngineResult("\n".join(lines), [c for c in cites if c], 0.0, {"mock": True, "model": "mock"})
 
     return run

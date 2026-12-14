@@ -24,6 +24,7 @@ def refresh() -> None:
     g["MOCK_MODE"] = env("MOCK_MODE", "0") == "1"
     g["SAMPLES"] = int(env("SAMPLES", "3"))
     g["CONCURRENCY"] = int(env("CONCURRENCY", "4"))
+    g["RETRIES"] = int(env("RETRIES", "2"))  # extra attempts per failed call
     g["PROJECT_ID"] = int(env("PROJECT_ID", "1"))
 
     # Analysis: "llm" uses Claude when ANTHROPIC_API_KEY is set, otherwise rule-based.

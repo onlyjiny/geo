@@ -1,10 +1,10 @@
 name: collect
 
-# Weekly official run of the core prompt set, plus manual runs started from the admin site
-# ("지금 수집 실행" calls workflow_dispatch with the run_id it queued).
+# Hourly tick: starts the collection schedules set on the admin site (설정 → 수집 스케줄) that
+# are due. Manual runs from the admin site call workflow_dispatch with the run_id they queued.
 on:
   schedule:
-    - cron: "0 17 * * 0" # Monday 02:00 KST
+    - cron: "7 * * * *" # every hour (a few minutes past, when GitHub is less busy)
   workflow_dispatch:
     inputs:
       run_id:
@@ -12,8 +12,10 @@ on:
         required: false
         default: ""
 
+# Ticks and manual runs queue separately so a waiting tick never cancels a waiting manual run;
+# the database still allows only one active collection at a time.
 concurrency:
-  group: collect
+  group: collect-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
@@ -54,7 +56,7 @@ jobs:
           if [ -n "$RUN_ID" ]; then
             uv run geo-worker run --run-id "$RUN_ID"
           elif [ "${{ github.event_name }}" = "schedule" ]; then
-            uv run geo-worker run --scheduled
+            uv run geo-worker tick
           else
             uv run geo-worker run --by "${{ github.actor }}"
           fi

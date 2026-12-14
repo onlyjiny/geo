@@ -20,7 +20,7 @@ export default async function PromptDetail({ params, searchParams }: { params: P
     ? await sql()`
         select r.id, r.engine_code, e.label, e.channel, r.sample_no, r.status, r.answer_text, r.citations, r.error,
                a.own_mentioned, a.own_position, a.own_cited, a.sentiment, a.risk_level, a.risk_codes,
-               a.risk_evidence, a.brands, a.analyzer
+               a.risk_evidence, a.brands, a.analyzer, coalesce(a.products, '{}') as products, r.model
         from responses r join engines e on e.code = r.engine_code
         left join analyses a on a.response_id = r.id
         where r.run_id = ${run.id} and r.prompt_id = ${id}
@@ -57,7 +57,7 @@ export default async function PromptDetail({ params, searchParams }: { params: P
               <div className="row">
                 <b>{r.label}</b>
                 <span className="badge">{r.channel === "api" ? "API" : "화면"}</span>
-                <span className="sub">샘플 {r.sample_no}</span>
+                <span className="sub">샘플 {r.sample_no}{r.model && ` · ${r.model}`}</span>
               </div>
               <div className="row">
                 {r.status === "error" ? (
@@ -68,6 +68,7 @@ export default async function PromptDetail({ params, searchParams }: { params: P
                       {r.own_mentioned ? `자사 언급 ${r.own_position}위` : "자사 미언급"}
                     </span>
                     {r.own_cited && <span className="badge blue">자사 도메인 인용</span>}
+                    {r.products.length > 0 && <span className="badge amber" title="답변에 함께 나온 자사 상품">상품: {r.products.join(", ")}</span>}
                     {RISK[r.risk_level] && (
                       <span className={`badge ${RISK[r.risk_level][1]}`}>
                         {RISK[r.risk_level][0]} {r.risk_codes.join(",")}

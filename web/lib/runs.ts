@@ -4,7 +4,6 @@ import { sql } from "./db";
 import { effective } from "./settings";
 
 export const ACTIVE = ["queued", "running", "cancel_requested"];
-const CONCURRENCY = Number(process.env.CONCURRENCY ?? 4);
 const SECONDS_PER_CALL = 25; // rough average incl. web search
 
 export type Scope = "core" | "explore" | "selected";
@@ -18,9 +17,11 @@ export async function estimate(scope: Scope, promptIds: number[] = []) {
     scope === "selected"
       ? await db`select count(*)::int as prompts from prompts where id = any(${promptIds}) and deleted_at is null`
       : await db`select count(*)::int as prompts from prompts where set_type = ${scope} and active and deleted_at is null`;
-  const engines = await db`select code, label, unit_cost_usd::float as unit from engines where enabled order by sort_order`;
-  const calls = prompts * engines.length * SAMPLES;
-  const cost = s.MOCK_MODE === "1" ? 0 : engines.reduce((sum, e) => sum + e.unit * prompts * SAMPLES, 0);
+  const CONCURRENCY = Number(s.CONCURRENCY) || 4;
+  const engines = await db`select code, label, samples, unit_cost_usd::float as unit from engines where enabled order by sort_order`;
+  const per = (e: (typeof engines)[number]) => prompts * (e.samples ?? SAMPLES); // engine samples override the default
+  const calls = engines.reduce((n, e) => n + per(e), 0);
+  const cost = s.MOCK_MODE === "1" ? 0 : engines.reduce((sum, e) => sum + e.unit * per(e), 0);
   const [{ used }] = await db`
     select coalesce(sum(cost_usd), 0)::float as used from runs
     where created_at >= date_trunc('month', now() at time zone 'Asia/Seoul')`;

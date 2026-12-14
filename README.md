@@ -29,7 +29,14 @@ db/        PostgreSQL 스키마·초기 데이터 ─ Neon 무료 플랜
 | 프롬프트 상세 | 엔진·샘플별 응답 원문, 언급 순서, 자사 인용, 규제 위험 표현 판정, 이 프롬프트만 수집 |
 | 경쟁 분석 | 브랜드별 SOV·언급률·평균 순위, 엔진별 첫 언급 브랜드 |
 | 수집 실행·이력 | 수동 실행(범위·예상 비용·월 한도 확인), 진행률·엔진별 진행·취소, 이력(유형·공식/참고·실행자), 감사 로그 |
-| 설정 | 엔진 상태(키 유무), 브랜드·경쟁사, 실행 방식 (읽기 전용) |
+| 설정 › 브랜드 엔터티 | 공식 브랜드명(국문·영문)·별칭·오타 변형·상품명·도메인 편집, 예문으로 매칭 시험 |
+| 설정 › 경쟁사 | 경쟁사 추가·편집·삭제, 추적 켜기/끄기, 최근 공식 수집의 언급률·SOV |
+| 설정 › AI 엔진·채널 | 엔진 추가(엔진 + API/웹 화면 선택, 모델·샘플 수·단가), 사용 켜기/끄기, 수집 때 기록된 모델 버전 |
+| 설정 › 수집 스케줄 | 핵심·탐색 세트 주기(매일/매주/격주/매월·요일·시각), 샘플 수·동시 실행·재시도, 다음 실행 예정, 수동 실행, 최근 이력 |
+| 설정 › 사용량 | 이번 달 응답 수·비용·소요 시간·저장 용량, 엔진별 수집량, 월 한도(80% 경고), 월별 추이 |
+| 설정 › API 키·수집 모드 | API 키(암호화 저장), 목업/실제 수집 전환 |
+
+브랜드 엔터티의 모든 표기(국문·영문·별칭·변형)가 답변 속 언급 매칭에 쓰이고, 상품명은 자사가 언급된 답변에서 함께 나온 상품으로 기록됩니다. 한 표기는 한 브랜드에만 둘 수 있습니다. 바꾼 값은 다음 수집부터 적용되고 지난 답변은 다시 분석하지 않습니다.
 
 GEO Score는 요구사항 §4.10의 가중치를 쓰되, 데모에 없는 **AI 준비도(20%)를 빼고 나머지 80점을 100점으로 환산**합니다. 핵심 세트 전체를 공식 실행한 결과만 점수·추이에 들어가고, 일부만 실행한 것은 '참고 실행'으로 저장됩니다.
 
@@ -45,7 +52,7 @@ GEO Score는 요구사항 §4.10의 가중치를 쓰되, 데모에 없는 **AI �
 | perplexity_api | Perplexity | Sonar API | PERPLEXITY_API_KEY |
 | claude_api | Claude | Messages API + 웹 검색 | ANTHROPIC_API_KEY |
 
-키가 있는 엔진만 자동으로 켜집니다. Perplexity·Copilot 화면 결과는 DataForSEO가 제공하지 않아 데모에서 빠졌습니다. DataForSEO에서 한국(`location_code=2410`, `ko`) 지원 여부, 특히 AI Mode는 처음 실행할 때 확인하세요. 안 되면 `DISABLED_ENGINES=google_aimode_web`.
+표의 코드는 수집기(adapter)입니다. **설정 › AI 엔진·채널**에서 같은 수집기로 모델만 다른 엔진을 더 추가할 수 있습니다(예: Claude Opus와 Sonnet 비교). 사용이 켜져 있고 키가 있는 엔진만 수집합니다. Perplexity·Claude·Copilot 화면 결과는 DataForSEO가 제공하지 않아 추가할 수 없습니다. DataForSEO에서 한국(`location_code=2410`, `ko`) 지원 여부, 특히 AI Mode는 처음 실행할 때 확인하세요. 안 되면 그 엔진의 사용을 끄세요.
 
 응답 분석은 `ANTHROPIC_API_KEY`가 있으면 Claude(기본 `claude-opus-5-5`, effort `low`)가 언급 순서·감성·규제 위험 표현(R1–R4, C1–C3)을 판정하고, 없으면 규칙(별칭 매칭·키워드)으로 판정합니다. Claude 호출에는 거절 시 다른 모델로 넘기는 서버측 fallback(`fallbacks: "default"`)이 켜져 있습니다. 비용을 줄이려면 `ANALYSIS_MODEL=claude-sonnet-5-5` 또는 `claude-haiku-5-5`로 바꾸세요 (비용 비교는 docs/03).
 
@@ -91,7 +98,7 @@ Neon DB를 쓰려면 `.env`의 `DATABASE_URL`만 Neon의 pooled 연결 문자열
 | `uv run geo-worker init-db` | 테이블 생성 + 초기 데이터 (여러 번 실행해도 안전) |
 | `uv run geo-worker run` | 핵심 세트 수동 실행 (공식) |
 | `uv run geo-worker run --scope explore` | 탐색 세트 실행 (참고) |
-| `uv run geo-worker run --scheduled` | 정기 실행과 동일 |
+| `uv run geo-worker tick` | 예정 시각이 지난 수집 스케줄 실행 (GitHub Actions가 매시 호출) |
 | `uv run geo-worker run --run-id N` | 화면에서 대기 등록한 실행 처리 |
 | `uv run geo-worker sync-engines` | 키 유무로 엔진 켜짐 상태 갱신 |
 
@@ -115,7 +122,7 @@ API 키는 배포 후 관리자 화면의 **설정 → API 키**에서 입력합
 1. 저장소 Settings → Secrets and variables → Actions → **New repository secret**: `DATABASE_URL`, `SETTINGS_SECRET`
 2. Actions 탭 → `collect` → **Run workflow** (입력 비워 두기) → DB 생성 + 목업 수집 1회
 
-정기 실행은 매주 월요일 02:00(KST)입니다(`collect.yml`의 cron).
+`collect.yml`은 매시 한 번 `geo-worker tick`을 돌려, **설정 › 수집 스케줄**에서 정한 예정 시각이 지난 세트를 수집합니다(기본: 핵심 세트 매주 월요일 02:00 KST). 그래서 실제 시작은 예정 시각보다 최대 1시간 늦을 수 있습니다. 공개 저장소의 GitHub Actions는 무료입니다.
 
 ### ③ Vercel (관리자 화면)
 1. https://vercel.com 가입(GitHub 계정으로) → Add New → Project → 이 저장소 Import
@@ -125,7 +132,7 @@ API 키는 배포 후 관리자 화면의 **설정 → API 키**에서 입력합
 4. Deploy → 발급된 주소(`https://<프로젝트>.vercel.app`)로 접속, `ADMIN_USERS`의 이름·비밀번호로 로그인
 
 ### ④ 화면에서 설정
-설정 화면에서:
+설정 › **API 키·수집 모드**에서:
 1. **GitHub 토큰** 입력 — '지금 실행' 버튼이 GitHub Actions 수집을 시작할 때 씁니다.
    GitHub → Settings → Developer settings → Fine-grained tokens → 저장소 `onlyjiny/geo`만, 권한 **Actions: Read and write**
 2. 쓸 엔진의 **API 키** 입력 (Anthropic·OpenAI·Gemini·Perplexity·DataForSEO 중 필요한 것)
@@ -135,9 +142,9 @@ API 키는 배포 후 관리자 화면의 **설정 → API 키**에서 입력합
 키를 GitHub Secrets(`ANTHROPIC_API_KEY` 등)에 넣어도 동작하지만, 화면에서 저장한 값이 우선합니다.
 
 ## 3. 비용 관리
-- 각 API 콘솔에서 **월 사용 한도**를 꼭 설정하세요. 화면의 `MONTHLY_BUDGET_USD`는 이 앱의 추정치로만 막습니다.
+- 각 API 콘솔에서 **월 사용 한도**를 꼭 설정하세요. **설정 › 사용량**의 월 한도는 이 앱의 추정치로만 막습니다(80%를 넘으면 화면에 경고).
 - 실행 전 화면에 예상 호출 수·비용이 표시되고, 실행 후 실제 비용 추정치가 이력에 남습니다.
 - 데모 규모(프롬프트 30개 × 엔진 8개 × 3회 ≈ 720건/회) 예상 비용은 docs/03을 참고하세요.
 
 ## 데모에서 빠진 것
-사이트 AI 준비도 진단, 인용 소스·AI 트래픽·리포트·알림·인사이트 화면, 설정 편집 UI, 역할별 권한(RBAC), 프롬프트 추천은 Figma 목업과 요구사항 문서에만 있고 코드에는 아직 없습니다.
+사이트 AI 준비도 진단, 인용 소스·AI 트래픽·리포트·알림·인사이트 화면, 설정의 프로젝트·가중치 프로필·연동·사용자/권한·감사 로그 메뉴(감사 로그는 수집 실행·이력 화면에 있음), 프롬프트 추천은 Figma 목업과 요구사항 문서에만 있고 코드에는 아직 없습니다.

@@ -1,5 +1,6 @@
 """Run lifecycle: create -> claim -> collect + analyze (parallel) -> score -> done."""
 import logging
+import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -14,9 +15,9 @@ ACTIVE = ("queued", "running", "cancel_requested")
 
 
 def sync_engines(c) -> list[str]:
-    """Mark engines enabled when their credentials are present (or MOCK_MODE)."""
-    codes = [r["code"] for r in c.execute("select code from engines order by sort_order").fetchall()]
-    on = [code for code in codes if code in engines.COLLECTORS and engines.available(code)]
+    """Mark engines enabled when turned on and their credentials are present (or MOCK_MODE)."""
+    rows = c.execute("select * from engines order by sort_order").fetchall()
+    on = [r["code"] for r in rows if engines.available(r)]
     c.execute("update engines set enabled = (code = any(%s))", (on,))
     return on
 
@@ -31,20 +32,32 @@ def expire_stale(c) -> None:
 def create_run(c, run_type: str, scope: str, official: bool, requested_by: str,
                prompt_ids: list[int] | None = None) -> int:
     expire_stale(c)
-    busy = c.execute("select id from runs where status = any(%s) limit 1", (list(ACTIVE),)).fetchone()
-    if busy:
-        raise SystemExit(f"run #{busy['id']} is already active; not starting another")
-    row = c.execute(
-        """insert into runs (project_id, run_type, scope, official, requested_by, prompt_ids, samples)
-           values (%s,%s,%s,%s,%s,%s,%s) returning id""",
-        (config.PROJECT_ID, run_type, scope, official and scope == "core", requested_by, prompt_ids, config.SAMPLES),
-    ).fetchone()
+    with c.transaction():  # same lock as the web app's manual run, so only one run starts
+        c.execute("lock table runs in share row exclusive mode")
+        busy = c.execute("select id from runs where status = any(%s) limit 1", (list(ACTIVE),)).fetchone()
+        if busy:
+            raise SystemExit(f"run #{busy['id']} is already active; not starting another")
+        row = c.execute(
+            """insert into runs (project_id, run_type, scope, official, requested_by, prompt_ids, samples)
+               values (%s,%s,%s,%s,%s,%s,%s) returning id""",
+            (config.PROJECT_ID, run_type, scope, official and scope == "core", requested_by, prompt_ids,
+             config.SAMPLES),
+        ).fetchone()
     audit(c, requested_by, "run.create", {"run_id": row["id"], "type": run_type, "scope": scope})
     return row["id"]
 
 
-def _work(code: str, prompt: dict, sample_no: int, brands: list[dict]):
-    res = engines.collect(code, prompt["text"], sample_no)
+def _work(engine: dict, prompt: dict, sample_no: int, brands: list[dict]):
+    """Collect one answer (retrying transient failures, FR-COL-04) and analyze it."""
+    tries = max(0, config.RETRIES) + 1
+    for attempt in range(tries):
+        try:
+            res = engines.collect(engine, prompt["text"], sample_no, brands)
+            break
+        except Exception:
+            if attempt == tries - 1:
+                raise
+            time.sleep(min(60, 5 * 3 ** attempt))  # 5s, 15s, 45s
     an = analyzer.analyze(res.text, res.citations, brands)
     return res, an
 
@@ -81,37 +94,44 @@ def _process(c, run: dict, enabled: list[str]) -> None:
         ).fetchall()
     codes = [e for e in (run["engine_codes"] or enabled) if e in enabled]
     if not codes:
-        raise RuntimeError("no engine is enabled: set API keys in the environment or MOCK_MODE=1")
-    brands = c.execute("select * from brands where project_id=%s order by id", (run["project_id"],)).fetchall()
-    items = [(code, p, s) for p in prompts for code in codes for s in range(1, run["samples"] + 1)]
+        raise RuntimeError("no engine is enabled: enter API keys on the settings page or use mock mode")
+    eng = {r["code"]: r for r in c.execute("select * from engines where code = any(%s)", (codes,)).fetchall()}
+    # Own brand first, then tracked competitors (untracked ones are not matched).
+    brands = c.execute(
+        "select * from brands where project_id=%s and (is_own or tracked) order by is_own desc, id",
+        (run["project_id"],),
+    ).fetchall()
+    items = [(code, p, s) for p in prompts for code in codes
+             for s in range(1, (eng[code]["samples"] or run["samples"]) + 1)]
     unit = {r["code"]: float(r["unit_cost_usd"]) for r in c.execute("select code, unit_cost_usd from engines")}
     est = 0.0 if config.MOCK_MODE else sum(unit.get(code, 0) for code, _, _ in items)
     c.execute("update runs set total_count=%s, engine_codes=%s, est_cost_usd=%s where id=%s",
               (len(items), codes, est, run_id))
-    log.info("run #%s: %d prompts x %d engines x %d samples = %d calls",
+    log.info("run #%s: %d prompts x %d engines (default %d samples) = %d calls",
              run_id, len(prompts), len(codes), run["samples"], len(items))
 
     done = failed = 0
     cost = 0.0
     canceled = False
     with ThreadPoolExecutor(max_workers=config.CONCURRENCY) as pool:
-        futures = {pool.submit(_work, code, p, s, brands): (code, p, s) for code, p, s in items}
+        futures = {pool.submit(_work, eng[code], p, s, brands): (code, p, s) for code, p, s in items}
         for fut in as_completed(futures):
             code, p, s = futures[fut]
             try:
                 res, an = fut.result()
                 rid = c.execute(
                     """insert into responses (run_id, prompt_id, engine_code, sample_no, status,
-                         answer_text, citations, raw, cost_usd)
-                       values (%s,%s,%s,%s,'ok',%s,%s,%s,%s) returning id""",
-                    (run_id, p["id"], code, s, res.text, Jsonb(res.citations), Jsonb(res.raw), res.cost_usd + an.cost_usd),
+                         answer_text, citations, raw, cost_usd, model)
+                       values (%s,%s,%s,%s,'ok',%s,%s,%s,%s,%s) returning id""",
+                    (run_id, p["id"], code, s, res.text, Jsonb(res.citations), Jsonb(res.raw),
+                     res.cost_usd + an.cost_usd, (res.raw or {}).get("model") or engines.model_of(eng[code])),
                 ).fetchone()["id"]
                 c.execute(
                     """insert into analyses (response_id, own_mentioned, own_position, brands, own_cited,
-                         sentiment, risk_level, risk_codes, risk_evidence, analyzer)
-                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                         sentiment, risk_level, risk_codes, risk_evidence, analyzer, products)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                     (rid, an.own_mentioned, an.own_position, Jsonb(an.brands), an.own_cited, an.sentiment,
-                     an.risk_level, an.risk_codes, an.risk_evidence, an.analyzer),
+                     an.risk_level, an.risk_codes, an.risk_evidence, an.analyzer, an.products),
                 )
                 done += 1
                 cost += res.cost_usd + an.cost_usd
@@ -119,9 +139,9 @@ def _process(c, run: dict, enabled: list[str]) -> None:
                 failed += 1
                 log.warning("%s / prompt %s / sample %s failed: %s", code, p["id"], s, e)
                 c.execute(
-                    """insert into responses (run_id, prompt_id, engine_code, sample_no, status, error)
-                       values (%s,%s,%s,%s,'error',%s)""",
-                    (run_id, p["id"], code, s, str(e)[:2000]),
+                    """insert into responses (run_id, prompt_id, engine_code, sample_no, status, error, model)
+                       values (%s,%s,%s,%s,'error',%s,%s)""",
+                    (run_id, p["id"], code, s, str(e)[:2000], engines.model_of(eng[code])),
                 )
             status = c.execute(
                 "update runs set done_count=%s, failed_count=%s, cost_usd=%s where id=%s returning status",

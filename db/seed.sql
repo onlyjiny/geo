@@ -1,4 +1,6 @@
--- Demo seed: 한국투자증권 project, competitors, engines, 30 core + 6 explore prompts. Idempotent.
+-- Demo seed: 한국투자증권 project, competitors, engines, 30 core + 6 explore prompts, schedules.
+-- Loaded only when the database has no project yet (see worker db.init_db), so edits and
+-- deletions made on the admin site are never undone by a later init-db.
 
 insert into projects (id, name) values (1, '한국투자증권') on conflict (id) do nothing;
 select setval('projects_id_seq', greatest((select max(id) from projects), 1));
@@ -22,8 +24,8 @@ insert into engines (code, label, engine, channel, unit_cost_usd, sort_order) va
  ('gemini_api',      'Gemini (API)',              'Gemini',      'api',     0.005, 31),
  ('perplexity_api',  'Perplexity (API)',          'Perplexity',  'api',     0.008, 40),
  ('claude_api',      'Claude (API)',              'Claude',      'api',     0.060, 50)
-on conflict (code) do update set label = excluded.label, engine = excluded.engine,
-  channel = excluded.channel, unit_cost_usd = excluded.unit_cost_usd, sort_order = excluded.sort_order;
+on conflict (code) do nothing;
+update engines set adapter = code, builtin = true where adapter is null;
 
 insert into prompts (project_id, text, product_group, intent, importance, set_type) values
  (1, '해외주식 수수료 싼 증권사 추천해줘', '주식 거래', '비교·추천', 1.6, 'core'),
@@ -68,3 +70,15 @@ on conflict (project_id, text) do nothing;
 -- after entering API keys. (Never overwrites a value saved later.)
 insert into app_settings (key, value, secret, updated_by) values ('MOCK_MODE', '1', false, 'seed')
 on conflict (key) do nothing;
+
+-- Brand entity details for the own brand.
+update brands set name_en = 'Korea Investment & Securities',
+  variants = array['한국 투자증권','한국투자 증권','한국투자증궈','한투증권'],
+  products = array['중개형 ISA','연금저축','IRP','해외주식','공모주','채권','ELS','CMA']
+where project_id = 1 and is_own and name_en is null;
+
+-- Schedules: core weekly Monday 02:00 KST (official); explore every two weeks on Wednesday, off by default.
+insert into schedules (project_id, set_type, enabled, frequency, weekday, hour) values
+ (1, 'core', true, 'weekly', 1, 2),
+ (1, 'explore', false, 'biweekly', 3, 2)
+on conflict (project_id, set_type) do nothing;

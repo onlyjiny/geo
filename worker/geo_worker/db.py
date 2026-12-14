@@ -29,8 +29,10 @@ def conn():
 def init_db(seed: bool = True) -> None:
     with conn() as c:
         c.execute((DB_DIR / "schema.sql").read_text(encoding="utf-8"))
-        if seed:
+        # Seed only an empty database: later runs must not undo edits made on the admin site.
+        if seed and not c.execute("select 1 from projects limit 1").fetchone():
             c.execute((DB_DIR / "seed.sql").read_text(encoding="utf-8"))
+            c.execute("insert into migrations (name) values ('settings_v1') on conflict do nothing")
 
 
 def audit(c: psycopg.Connection, actor: str, action: str, detail: dict) -> None:

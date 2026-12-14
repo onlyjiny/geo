@@ -43,11 +43,11 @@ def _llm(path: str, prompt: str) -> EngineResult:
     return EngineResult(text, cites, UNIT_COST["llm"], {"check_url": res.get("check_url"), "model": res.get("model")})
 
 
-def chatgpt_web(prompt: str) -> EngineResult:
+def chatgpt_web(prompt: str, model: str | None = None) -> EngineResult:  # model: fixed by the web UI
     return _llm("/v3/ai_optimization/chat_gpt/llm_scraper/live/advanced", prompt)
 
 
-def gemini_web(prompt: str) -> EngineResult:
+def gemini_web(prompt: str, model: str | None = None) -> EngineResult:  # model: fixed by the web UI
     return _llm("/v3/ai_optimization/gemini/llm_scraper/live/advanced", prompt)
 
 
@@ -66,9 +66,9 @@ def _ai_overview(path: str, prompt: str) -> EngineResult:
     return EngineResult("", [], UNIT_COST["serp"], {"check_url": res.get("check_url"), "no_ai_answer": True})
 
 
-def google_aio_web(prompt: str) -> EngineResult:
+def google_aio_web(prompt: str, model: str | None = None) -> EngineResult:  # model: fixed by the web UI
     return _ai_overview("/v3/serp/google/organic/live/advanced", prompt)
 
 
-def google_aimode_web(prompt: str) -> EngineResult:
+def google_aimode_web(prompt: str, model: str | None = None) -> EngineResult:  # model: fixed by the web UI
     return _ai_overview("/v3/serp/google/ai_mode/live/advanced", prompt)

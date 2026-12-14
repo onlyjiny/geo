@@ -1,7 +1,7 @@
 import argparse
 import logging
 
-from . import config, db, runner, settings
+from . import config, db, runner, schedule, settings
 
 
 def main() -> None:
@@ -11,6 +11,7 @@ def main() -> None:
     i = sub.add_parser("init-db", help="create tables and load demo seed data")
     i.add_argument("--no-seed", action="store_true")
     sub.add_parser("sync-engines", help="enable engines that have credentials")
+    sub.add_parser("tick", help="start the schedules that are due (run hourly by GitHub Actions)")
     r = sub.add_parser("run", help="process a queued run, or create and process one")
     r.add_argument("--run-id", type=int, help="process this queued run (created by the web app)")
     r.add_argument("--scheduled", action="store_true", help="create an official scheduled run of the core set")
@@ -31,6 +32,10 @@ def main() -> None:
     elif args.cmd == "sync-engines":
         with db.conn() as c:
             print(runner.sync_engines(c))
+    elif args.cmd == "tick":
+        with db.conn() as c:
+            runner.sync_engines(c)
+            print("started runs:", schedule.tick(c) or "none")
     elif args.cmd == "run":
         run_id = args.run_id
         if not run_id:
