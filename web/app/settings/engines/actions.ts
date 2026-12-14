@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { currentUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { ADAPTERS, CHANNEL_LABEL, VENDORS, type Channel } from "@/lib/engines";
+import { ADAPTERS, CHANNEL_LABEL, unitCostFor, VENDORS, type Channel } from "@/lib/engines";
 import { syncEngines } from "@/lib/settings";
 
 function back(path: string, msg: string): never {
@@ -13,12 +13,14 @@ function back(path: string, msg: string): never {
   redirect(`${path}?msg=${encodeURIComponent(msg)}`);
 }
 
-function common(form: FormData, path: string) {
+function common(form: FormData, path: string, adapter: string) {
   const label = String(form.get("label") ?? "").trim();
   const model = String(form.get("model") ?? "").trim() || null;
   const samplesRaw = String(form.get("samples") ?? "").trim();
   const samples = samplesRaw ? Number(samplesRaw) : null;
-  const unit = Number(form.get("unit_cost_usd") ?? 0);
+  // Listed models and web-screen collection have a known price; the form value is used otherwise.
+  const known = ADAPTERS[adapter]?.channel === "browser" ? ADAPTERS[adapter].unitCost : unitCostFor(adapter, model);
+  const unit = known ?? Number(form.get("unit_cost_usd") ?? 0);
   if (samples !== null && !(Number.isInteger(samples) && samples >= 1 && samples <= 5)) back(path, "반복 횟수는 1–5 사이이거나 비워 두세요.");
   if (!(unit >= 0 && unit < 10)) back(path, "호출당 예상 비용은 0–10 사이 숫자입니다.");
   if (model && !/^[\w.:\-/]+$/.test(model)) back(path, "모델 이름에는 영문, 숫자, . - _ : / 만 쓸 수 있습니다.");
@@ -32,7 +34,7 @@ export async function createEngine(form: FormData) {
   const channel = form.get("channel") as Channel;
   const spec = vendor && (channel === "api" ? vendor.api : channel === "browser" ? vendor.browser : undefined);
   if (!vendor || !spec) back(path, "엔진과 수집 방식을 고르세요. 지원하지 않는 조합입니다.");
-  const c = common(form, path);
+  const c = common(form, path, spec.adapter);
   const model = channel === "api" ? c.model : null;
   const label = c.label || `${vendor.name} (${CHANNEL_LABEL[channel]}${model ? ` · ${model}` : ""})`;
   const db = sql();
@@ -58,7 +60,7 @@ export async function updateEngine(form: FormData) {
   const path = `/settings/engines/${code}`;
   const [e] = await sql()`select * from engines where code = ${code}`;
   if (!e) back("/settings/engines", "엔진을 찾을 수 없습니다.");
-  const c = common(form, path);
+  const c = common(form, path, e.adapter);
   if (!c.label) back(path, "표시 이름을 입력하세요.");
   const [dupe] = await sql()`select code from engines where label = ${c.label} and code <> ${code}`;
   if (dupe) back(path, `'${c.label}' 이름의 엔진이 이미 있습니다.`);

@@ -6,6 +6,24 @@ from .base import SYSTEM_KO, EngineResult, cite, dedupe, searched
 
 TIMEOUT = httpx.Timeout(180.0, connect=15.0)
 
+# List prices per token (input, output); keep in step with MODELS in web/lib/engines.ts.
+# Unknown models fall back to the default model's price.
+OPENAI_PRICES = {
+    "gpt-5.1": (1.25e-6, 10e-6), "gpt-5": (1.25e-6, 10e-6),
+    "gpt-5-mini": (0.25e-6, 2e-6), "gpt-5-nano": (0.05e-6, 0.4e-6),
+}
+GEMINI_PRICES = {
+    "gemini-3-pro-preview": (2e-6, 12e-6), "gemini-2.5-pro": (1.25e-6, 10e-6),
+    "gemini-2.5-flash": (0.3e-6, 2.5e-6), "gemini-2.5-flash-lite": (0.1e-6, 0.4e-6),
+}
+
+
+def _price(table: dict, model: str, default: str) -> tuple[float, float]:
+    if model in table:
+        return table[model]
+    dated = [k for k in table if model.startswith(k + "-")]  # e.g. gpt-5-mini-2025-08-07
+    return table[max(dated, key=len)] if dated else table[default]
+
 
 def openai_api(prompt: str, model: str | None = None) -> EngineResult:
     model = model or config.OPENAI_MODEL
@@ -38,8 +56,8 @@ def openai_api(prompt: str, model: str | None = None) -> EngineResult:
                     if a.get("type") == "url_citation":
                         cites.append(cite(a.get("url"), a.get("title")))
     usage = data.get("usage") or {}
-    # rough: $10/1k searches + tokens (mini-class pricing)
-    cost = 0.01 + usage.get("input_tokens", 0) * 0.25e-6 + usage.get("output_tokens", 0) * 2e-6
+    pin, pout = _price(OPENAI_PRICES, model, "gpt-5-mini")
+    cost = 0.01 * len(queries) + usage.get("input_tokens", 0) * pin + usage.get("output_tokens", 0) * pout
     return EngineResult("\n".join(texts), dedupe(cites), cost, {"id": data.get("id"), "usage": usage, "model": data.get("model") or model,
          **searched(queries, cites)})
 
@@ -71,7 +89,9 @@ def gemini_api(prompt: str, model: str | None = None) -> EngineResult:
             c["domain"] = web["title"].removeprefix("www.").lower()
         cites.append(c)
     usage = data.get("usageMetadata") or {}
-    cost = usage.get("promptTokenCount", 0) * 0.3e-6 + usage.get("candidatesTokenCount", 0) * 2.5e-6
+    pin, pout = _price(GEMINI_PRICES, model, "gemini-2.5-flash")
+    out_tok = usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0)
+    cost = usage.get("promptTokenCount", 0) * pin + out_tok * pout
     return EngineResult(text, dedupe(cites), cost, {"usage": usage, "model": data.get("modelVersion") or model,
          **searched(meta.get("webSearchQueries") or [], cites)})
 

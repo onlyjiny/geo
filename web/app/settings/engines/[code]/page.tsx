@@ -27,8 +27,8 @@ export default async function EditEngine({ params, searchParams }: { params: Pro
       <Flash msg={msg} />
       <EngineForm
         action={updateEngine}
-        engine={{ code: e.code, label: e.label, engine: e.engine, channel: e.channel, model: e.model, samples: e.samples, unit_cost_usd: e.unit_cost_usd }}
-        defaults={{ samples: s.SAMPLES, models: { [code]: def } }}
+        engine={{ code: e.code, label: e.label, engine: e.engine, channel: e.channel, adapter: e.adapter, model: e.model, samples: e.samples, unit_cost_usd: e.unit_cost_usd }}
+        defaults={{ samples: s.SAMPLES, models: { [e.adapter]: def } }}
       />
       <div className="sub">
         수집한 응답 {n.toLocaleString()}건 · {e.builtin ? "기본 엔진은 삭제 대신 사용을 끕니다." : n > 0 ? "수집 기록이 있어 삭제 대신 사용을 끕니다." : ""}
