@@ -6,6 +6,7 @@ web/lib/engines.ts keeps the same catalog for the settings screen.
 """
 from .. import config
 from . import api_engines, dataforseo, mock
+from .base import searched
 
 COLLECTORS = {
     "chatgpt_web": dataforseo.chatgpt_web,
@@ -60,5 +61,7 @@ def collect(engine: dict, prompt: str, sample_no: int, brands: list[dict]):
     if config.MOCK_MODE:
         res = mock.make(engine["code"], brands)(prompt, sample_no)
         res.raw["model"] = f"{model_of(engine) or '서비스 기본'} (목업)"
+        if adapter in DEFAULT_MODEL:  # API engines record their web searches
+            res.raw.update(searched([prompt], res.citations))
         return res
     return COLLECTORS[adapter](prompt, model_of(engine))

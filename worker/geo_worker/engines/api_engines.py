@@ -2,7 +2,7 @@
 import httpx
 
 from .. import config
-from .base import SYSTEM_KO, EngineResult, cite, dedupe
+from .base import SYSTEM_KO, EngineResult, cite, dedupe, searched
 
 TIMEOUT = httpx.Timeout(180.0, connect=15.0)
 
@@ -22,8 +22,13 @@ def openai_api(prompt: str, model: str | None = None) -> EngineResult:
     )
     r.raise_for_status()
     data = r.json()
-    texts, cites = [], []
+    texts, cites, queries = [], [], []
     for item in data.get("output", []):
+        if item.get("type") == "web_search_call":
+            q = (item.get("action") or {}).get("query")
+            if q:
+                queries.append(q)
+            continue
         if item.get("type") != "message":
             continue
         for part in item.get("content", []):
@@ -35,7 +40,8 @@ def openai_api(prompt: str, model: str | None = None) -> EngineResult:
     usage = data.get("usage") or {}
     # rough: $10/1k searches + tokens (mini-class pricing)
     cost = 0.01 + usage.get("input_tokens", 0) * 0.25e-6 + usage.get("output_tokens", 0) * 2e-6
-    return EngineResult("\n".join(texts), dedupe(cites), cost, {"id": data.get("id"), "usage": usage, "model": data.get("model") or model})
+    return EngineResult("\n".join(texts), dedupe(cites), cost, {"id": data.get("id"), "usage": usage, "model": data.get("model") or model,
+         **searched(queries, cites)})
 
 
 def gemini_api(prompt: str, model: str | None = None) -> EngineResult:
@@ -54,7 +60,8 @@ def gemini_api(prompt: str, model: str | None = None) -> EngineResult:
     data = r.json()
     cand = (data.get("candidates") or [{}])[0]
     text = "".join(p.get("text", "") for p in (cand.get("content") or {}).get("parts", []))
-    chunks = (cand.get("groundingMetadata") or {}).get("groundingChunks", [])
+    meta = cand.get("groundingMetadata") or {}
+    chunks = meta.get("groundingChunks", [])
     # Grounding URIs are redirect links; the title carries the source domain.
     cites = []
     for ch in chunks:
@@ -65,7 +72,8 @@ def gemini_api(prompt: str, model: str | None = None) -> EngineResult:
         cites.append(c)
     usage = data.get("usageMetadata") or {}
     cost = usage.get("promptTokenCount", 0) * 0.3e-6 + usage.get("candidatesTokenCount", 0) * 2.5e-6
-    return EngineResult(text, dedupe(cites), cost, {"usage": usage, "model": data.get("modelVersion") or model})
+    return EngineResult(text, dedupe(cites), cost, {"usage": usage, "model": data.get("modelVersion") or model,
+         **searched(meta.get("webSearchQueries") or [], cites)})
 
 
 def perplexity_api(prompt: str, model: str | None = None) -> EngineResult:
@@ -86,7 +94,8 @@ def perplexity_api(prompt: str, model: str | None = None) -> EngineResult:
     cites = dedupe([cite(s.get("url"), s.get("title")) for s in results])
     usage = data.get("usage") or {}
     cost = (usage.get("cost") or {}).get("total_cost") or 0.005 + usage.get("total_tokens", 0) * 1e-6
-    return EngineResult(text, cites, float(cost), {"id": data.get("id"), "usage": usage, "model": data.get("model") or model})
+    return EngineResult(text, cites, float(cost), {"id": data.get("id"), "usage": usage, "model": data.get("model") or model,
+         **searched([], cites)})
 
 
 # Claude Opus 5.5 / Sonnet 5.5 list prices per token, for cost tracking.
@@ -109,7 +118,7 @@ def claude_api(prompt: str, model: str | None = None) -> EngineResult:
     client = anthropic.Anthropic()
     model = model or config.CLAUDE_ENGINE_MODEL
     messages = [{"role": "user", "content": prompt}]
-    texts, cites, cost = [], [], 0.0
+    texts, cites, queries, cost = [], [], [], 0.0
     for _ in range(4):  # continue on pause_turn (long server-tool turns)
         resp = client.beta.messages.create(
             model=model,
@@ -127,6 +136,10 @@ def claude_api(prompt: str, model: str | None = None) -> EngineResult:
         )
         cost += claude_cost(model, resp.usage)
         for block in resp.content:
+            if block.type == "server_tool_use" and getattr(block, "name", "") == "web_search":
+                q = (getattr(block, "input", None) or {}).get("query")
+                if q:
+                    queries.append(q)
             if block.type == "text":
                 texts.append(block.text)
                 for c in getattr(block, "citations", None) or []:
@@ -136,4 +149,5 @@ def claude_api(prompt: str, model: str | None = None) -> EngineResult:
         if resp.stop_reason != "pause_turn":
             break
         messages = [messages[0], {"role": "assistant", "content": resp.content}]
-    return EngineResult("".join(texts), dedupe(cites), cost, {"model": getattr(resp, "model", None) or model})
+    return EngineResult("".join(texts), dedupe(cites), cost, {"model": getattr(resp, "model", None) or model,
+         **searched(queries, cites)})

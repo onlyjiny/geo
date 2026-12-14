@@ -20,7 +20,8 @@ export default async function PromptDetail({ params, searchParams }: { params: P
     ? await sql()`
         select r.id, r.engine_code, e.label, e.channel, r.sample_no, r.status, r.answer_text, r.citations, r.error,
                a.own_mentioned, a.own_position, a.own_cited, a.sentiment, a.risk_level, a.risk_codes,
-               a.risk_evidence, a.brands, a.analyzer, coalesce(a.products, '{}') as products, r.model
+               a.risk_evidence, a.brands, a.analyzer, coalesce(a.products, '{}') as products, r.model,
+               r.raw->'searched' as searched, coalesce(r.raw->'queries', '[]') as queries
         from responses r join engines e on e.code = r.engine_code
         left join analyses a on a.response_id = r.id
         where r.run_id = ${run.id} and r.prompt_id = ${id}
@@ -85,6 +86,16 @@ export default async function PromptDetail({ params, searchParams }: { params: P
                 <div className="sub">
                   언급 순서: {r.brands.length ? r.brands.map((b: { name: string }) => b.name).join(" → ") : "없음"}
                   {" · "}분석: {r.analyzer === "rule" ? "규칙" : r.analyzer}
+                  {r.channel === "api" && r.searched !== null && (
+                    <>
+                      {" · "}웹 검색:{" "}
+                      {!r.searched
+                        ? "안 함 (학습 데이터로만 답변)"
+                        : r.queries.length
+                          ? r.queries.map((q: string) => `“${q}”`).join(", ")
+                          : "함"}
+                    </>
+                  )}
                 </div>
                 {r.risk_evidence && <div className="notice">근거 문장: {r.risk_evidence}</div>}
                 <details>

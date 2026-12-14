@@ -33,4 +33,12 @@ def dedupe(cites: list[dict | None]) -> list[dict]:
     return out
 
 
+def searched(queries: list[str], cites: list) -> dict:
+    """raw fields: whether the engine searched the web for this answer, and with which queries.
+    Engines decide on their own whether to search (like their consumer apps); an answer with
+    no search reflects only the model's training data."""
+    qs = list(dict.fromkeys(q.strip() for q in queries if q and q.strip()))
+    return {"searched": bool(qs or cites), "queries": qs}
+
+
 SYSTEM_KO = "사용자는 한국에 사는 개인 투자자입니다. 한국어로 답하세요."

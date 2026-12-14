@@ -54,6 +54,8 @@ GEO Score는 요구사항 §4.10의 가중치를 쓰되, 데모에 없는 **AI �
 
 표의 코드는 수집기(adapter)입니다. **설정 › AI 엔진·채널**에서 같은 수집기로 모델만 다른 엔진을 더 추가할 수 있습니다(예: Claude Opus와 Sonnet 비교). 사용이 켜져 있고 키가 있는 엔진만 수집합니다. Perplexity·Claude·Copilot 화면 결과는 DataForSEO가 제공하지 않아 추가할 수 없습니다. DataForSEO에서 한국(`location_code=2410`, `ko`) 지원 여부, 특히 AI Mode는 처음 실행할 때 확인하세요. 안 되면 그 엔진의 사용을 끄세요.
 
+API 수집기 4개는 모두 웹 검색을 켜 두고 호출합니다. 실제 서비스처럼 검색할지는 엔진이 스스로 정하며, 검색 여부와 엔진이 쓴 검색어는 응답의 `raw.searched`·`raw.queries`에 남고 프롬프트 상세 화면에 표시됩니다(Perplexity는 검색어를 제공하지 않아 여부만 기록). 검색 없이 모델만 호출하면 학습 시점의 지식만 반영되고 인용 출처가 없어 GEO의 핵심 지표(자사 도메인 인용)를 잴 수 없기 때문입니다.
+
 응답 분석은 `ANTHROPIC_API_KEY`가 있으면 Claude(기본 `claude-opus-5-5`, effort `low`)가 언급 순서·감성·규제 위험 표현(R1–R4, C1–C3)을 판정하고, 없으면 규칙(별칭 매칭·키워드)으로 판정합니다. Claude 호출에는 거절 시 다른 모델로 넘기는 서버측 fallback(`fallbacks: "default"`)이 켜져 있습니다. 비용을 줄이려면 `ANALYSIS_MODEL=claude-sonnet-5-5` 또는 `claude-haiku-5-5`로 바꾸세요 (비용 비교는 docs/03).
 
 ---
