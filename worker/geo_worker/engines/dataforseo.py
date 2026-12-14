@@ -25,7 +25,14 @@ def _post(path: str, keyword: str) -> dict:
         }],
         timeout=httpx.Timeout(300.0, connect=15.0),
     )
-    r.raise_for_status()
+    if r.status_code >= 400:
+        # DataForSEO explains rejections (unverified account, IP allowlist, balance...) in the body.
+        try:
+            body = r.json()
+            msg = f"{body.get('status_code')}: {body.get('status_message')}"
+        except ValueError:
+            msg = r.text[:300]
+        raise RuntimeError(f"DataForSEO HTTP {r.status_code} ({msg}) — {path}")
     data = r.json()
     task = (data.get("tasks") or [{}])[0]
     if task.get("status_code") not in (20000, None):
