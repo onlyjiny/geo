@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
-import { currentUser } from "@/lib/auth";
+import { currentUser, requirePerm } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { ADAPTERS, CHANNEL_LABEL, unitCostFor, VENDORS, type Channel } from "@/lib/engines";
 import { syncEngines } from "@/lib/settings";
@@ -29,6 +29,7 @@ function common(form: FormData, path: string, adapter: string) {
 
 /** Add an engine: pick a vendor and a channel; the adapter decides how it is collected. */
 export async function createEngine(form: FormData) {
+  await requirePerm("engines.edit");
   const path = "/settings/engines/new";
   const vendor = VENDORS.find((v) => v.key === form.get("vendor"));
   const channel = form.get("channel") as Channel;
@@ -56,6 +57,7 @@ export async function createEngine(form: FormData) {
 }
 
 export async function updateEngine(form: FormData) {
+  await requirePerm("engines.edit");
   const code = String(form.get("code") ?? "");
   const path = `/settings/engines/${code}`;
   const [e] = await sql()`select * from engines where code = ${code}`;
@@ -73,6 +75,7 @@ export async function updateEngine(form: FormData) {
 }
 
 export async function setEngineActive(form: FormData) {
+  await requirePerm("engines.edit");
   const code = String(form.get("id") ?? "");
   const active = form.get("active") === "1";
   await sql()`update engines set active = ${active} where code = ${code}`;
@@ -83,6 +86,7 @@ export async function setEngineActive(form: FormData) {
 
 /** Only engines added here and never collected can be deleted; others are turned off instead. */
 export async function deleteEngine(form: FormData) {
+  await requirePerm("engines.edit");
   const code = String(form.get("id") ?? "");
   const [{ n }] = await sql()`select count(*)::int as n from responses where engine_code = ${code}`;
   if (n > 0) back(`/settings/engines/${code}`, `수집한 응답이 ${n}건 있어 삭제할 수 없습니다. 대신 사용을 끄세요.`);

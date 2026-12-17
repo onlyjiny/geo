@@ -1,3 +1,5 @@
+import { Guard } from "@/components/ReadOnly";
+import { allowed } from "@/lib/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -20,14 +22,14 @@ export default async function EditCompetitor({ params, searchParams }: { params:
     <>
       <div className="row between">
         <div className="sub"><Link href="/settings/competitors">경쟁사</Link> / {b.name}</div>
-        <ConfirmButton
+        {(await allowed("competitors.delete")) && <ConfirmButton
           action={deleteCompetitor}
           id={id}
           text={`'${b.name}'을(를) 삭제할까요? 지난 수집의 이 회사 SOV 기록도 함께 지워집니다. 기록을 남기려면 삭제 대신 추적을 끄세요.`}
-        />
+        />}
       </div>
       <Flash msg={msg} />
-      <BrandForm action={saveBrand} brand={b} cancel="/settings/competitors" />
+      <Guard perm="competitors.edit"><BrandForm action={saveBrand} brand={b} cancel="/settings/competitors" /></Guard>
     </>
   );
 }

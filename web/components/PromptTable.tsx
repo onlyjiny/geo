@@ -21,7 +21,9 @@ type Action = Parameters<typeof bulkPrompts>[0];
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 /** Prompt list with selection: bulk include/exclude, move set, delete/restore, and run the selected prompts. */
-export function PromptTable({ rows, engines, set }: { rows: PromptRow[]; engines: { code: string; label: string }[]; set: string }) {
+export function PromptTable({ rows, engines, set, canEdit = true, canRun = true }: {
+  rows: PromptRow[]; engines: { code: string; label: string }[]; set: string; canEdit?: boolean; canRun?: boolean;
+}) {
   const router = useRouter();
   const [sel, setSel] = useState<number[]>([]);
   const [msg, setMsg] = useState("");
@@ -29,6 +31,8 @@ export function PromptTable({ rows, engines, set }: { rows: PromptRow[]; engines
   const [showRun, setShowRun] = useState(false);
   const deleted = set === "deleted";
   const all = rows.length > 0 && sel.length === rows.length;
+  const selectable = canEdit || canRun;
+  const off = !sel.length || pending || !canEdit;
 
   const toggle = (id: number) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
@@ -45,23 +49,24 @@ export function PromptTable({ rows, engines, set }: { rows: PromptRow[]; engines
 
   return (
     <div className="stack">
-      <div className="card row" style={{ flexWrap: "wrap", gap: 8, position: "sticky", top: 0, zIndex: 1 }}>
+      {!selectable && <div className="readonly-note">보기 전용입니다. 프롬프트 추가·수정·실행은 슈퍼 어드민과 수집 실행자만 할 수 있습니다.</div>}
+      {selectable && <div className="card row" style={{ flexWrap: "wrap", gap: 8, position: "sticky", top: 0, zIndex: 1 }}>
         <b style={{ marginRight: 8 }}>{sel.length}개 선택</b>
         {deleted ? (
-          <button className="btn" disabled={!sel.length || pending} onClick={() => act("restore")}>복원</button>
+          <button className="btn" disabled={off} onClick={() => act("restore")}>복원</button>
         ) : (
           <>
-            <button className="btn primary" disabled={!sel.length || pending} onClick={() => setShowRun((v) => !v)}>
+            <button className="btn primary" disabled={!sel.length || pending || !canRun} onClick={() => setShowRun((v) => !v)}>
               선택한 프롬프트 실행
             </button>
-            <button className="btn" disabled={!sel.length || pending} onClick={() => act("activate")}>수집에 포함</button>
-            <button className="btn" disabled={!sel.length || pending} onClick={() => act("deactivate")}>수집에서 제외</button>
-            <button className="btn" disabled={!sel.length || pending} onClick={() => act(set === "core" ? "explore" : "core")}>
+            <button className="btn" disabled={off} onClick={() => act("activate")}>수집에 포함</button>
+            <button className="btn" disabled={off} onClick={() => act("deactivate")}>수집에서 제외</button>
+            <button className="btn" disabled={off} onClick={() => act(set === "core" ? "explore" : "core")}>
               {set === "core" ? "탐색 세트로 이동" : "핵심 세트로 이동"}
             </button>
             <button
               className="btn danger"
-              disabled={!sel.length || pending}
+              disabled={off}
               onClick={() => act("delete", `${sel.length}개 프롬프트를 삭제할까요? 과거 수집 결과는 남고, '삭제됨' 목록에서 복원할 수 있습니다.`)}
             >
               삭제
@@ -69,17 +74,17 @@ export function PromptTable({ rows, engines, set }: { rows: PromptRow[]; engines
           </>
         )}
         {msg && <span className="sub">{msg}</span>}
-      </div>
+      </div>}
 
-      {showRun && sel.length > 0 && <RunPanel promptIds={sel} />}
+      {showRun && sel.length > 0 && <RunPanel promptIds={sel} canRun={canRun} />}
 
       <div className="card" style={{ overflowX: "auto" }}>
         <table>
           <thead>
             <tr>
-              <th style={{ width: 28 }}>
+              {selectable && <th style={{ width: 28 }}>
                 <input type="checkbox" aria-label="전체 선택" checked={all} onChange={() => setSel(all ? [] : rows.map((r) => r.id))} />
-              </th>
+              </th>}
               <th>프롬프트</th><th>상품군</th><th>유형</th><th className="num">중요도</th>
               {!deleted && engines.map((e) => <th key={e.code} className="num">{e.label}</th>)}
               <th />
@@ -91,7 +96,7 @@ export function PromptTable({ rows, engines, set }: { rows: PromptRow[]; engines
             )}
             {rows.map((p) => (
               <tr key={p.id} style={p.active || deleted ? undefined : { opacity: 0.55 }}>
-                <td><input type="checkbox" aria-label="선택" checked={sel.includes(p.id)} onChange={() => toggle(p.id)} /></td>
+                {selectable && <td><input type="checkbox" aria-label="선택" checked={sel.includes(p.id)} onChange={() => toggle(p.id)} /></td>}
                 <td style={{ minWidth: 260 }}>
                   <Link href={`/prompts/${p.id}`}>{p.text}</Link>
                   {!p.active && !deleted && <> <span className="badge">수집 제외</span></>}
@@ -108,7 +113,7 @@ export function PromptTable({ rows, engines, set }: { rows: PromptRow[]; engines
                     </td>
                   );
                 })}
-                <td>{!deleted && <Link href={`/prompts/${p.id}/edit`}>수정</Link>}</td>
+                <td>{!deleted && canEdit && <Link href={`/prompts/${p.id}/edit`}>수정</Link>}</td>
               </tr>
             ))}
           </tbody>

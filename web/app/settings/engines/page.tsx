@@ -1,3 +1,4 @@
+import { allowed } from "@/lib/auth";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Flash } from "@/components/Flash";
@@ -10,6 +11,7 @@ import { setEngineActive } from "./actions";
 
 export default async function Engines({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   await connection();
+  const canEdit = await allowed("engines.edit");
   const { msg } = await searchParams;
   const s = await effective();
   const rows = await sql()`
@@ -42,7 +44,7 @@ export default async function Engines({ searchParams }: { searchParams: Promise<
               {mock && " 지금은 목업 모드라 키 없이도 수집 가능으로 표시됩니다."}
             </div>
           </div>
-          <Link className="btn primary" href="/settings/engines/new">+ 엔진 추가</Link>
+          {canEdit && <Link className="btn primary" href="/settings/engines/new">+ 엔진 추가</Link>}
         </div>
         <div className="scroll-x">
           <table>
@@ -70,7 +72,7 @@ export default async function Engines({ searchParams }: { searchParams: Promise<
                     <td className="num">{e.samples ?? `${s.SAMPLES} (기본)`}</td>
                     <td className="num">${e.unit.toFixed(3)}</td>
                     <td>{status(e)}</td>
-                    <td><Toggle action={setEngineActive} id={e.code} field="active" on={e.active} label={`${e.label} 사용`} /></td>
+                    <td>{canEdit ? <Toggle action={setEngineActive} id={e.code} field="active" on={e.active} label={`${e.label} 사용`} /> : e.active ? "켜짐" : "꺼짐"}</td>
                     <td className="nowrap"><Link href={`/settings/engines/${e.code}`}>편집</Link></td>
                   </tr>
                 );

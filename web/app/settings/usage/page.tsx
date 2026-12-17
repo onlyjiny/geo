@@ -1,3 +1,4 @@
+import { Guard } from "@/components/ReadOnly";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Flash } from "@/components/Flash";
@@ -119,7 +120,7 @@ export default async function Usage({ searchParams }: { searchParams: Promise<{ 
         </div>
 
         <div className="stack">
-          <form action={savePlain} className="card stack">
+          <Guard perm="system.edit"><form action={savePlain} className="card stack">
             <input type="hidden" name="_back" value="/settings/usage" />
             <h2>월 한도</h2>
             <div className="stack" style={{ gap: 6 }}>
@@ -141,7 +142,7 @@ export default async function Usage({ searchParams }: { searchParams: Promise<{ 
             <div className="sub">
               실행 전 예상 비용이 남은 한도를 넘으면 수집을 시작하지 않습니다. 한도의 80%를 넘으면 이 화면 위에 경고를 띄웁니다.
             </div>
-          </form>
+          </form></Guard>
 
           <div className="card">
             <h2>월별 추이</h2>

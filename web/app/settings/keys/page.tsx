@@ -1,3 +1,4 @@
+import { Guard } from "@/components/ReadOnly";
 import "@/lib/env";
 import { connection } from "next/server";
 import { Flash } from "@/components/Flash";
@@ -26,7 +27,7 @@ export default async function Keys({ searchParams }: { searchParams: Promise<{ m
   const plain = (k: string) => PLAIN_DEFS.find((d) => d.key === k)!;
 
   return (
-    <>
+    <Guard perm="system.edit" note="보기 전용입니다. API 키와 수집 모드는 슈퍼 어드민만 바꿀 수 있습니다.">
       <Flash msg={msg} />
       {!canEncrypt() && (
         <div className="error">
@@ -125,6 +126,6 @@ export default async function Keys({ searchParams }: { searchParams: Promise<{ m
         </details>
         <div><button className="btn primary">저장</button></div>
       </form>
-    </>
+    </Guard>
   );
 }

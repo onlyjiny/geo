@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
-import { currentUser } from "@/lib/auth";
+import { checkPerm } from "@/lib/auth";
 import { sql } from "@/lib/db";
 
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const who = await checkPerm("runs.execute");
+  if ("error" in who) return NextResponse.json({ error: who.error }, { status: who.status });
   const id = Number((await ctx.params).id);
-  const user = await currentUser();
+  const user = who.login;
   const db = sql();
   // A queued run that no worker picked up yet is canceled at once; a running one stops after its current calls.
   const rows = await db`

@@ -29,7 +29,7 @@ export async function scoreTrend(limit = 12) {
 
 export async function brandMetrics(runId: number) {
   return sql()`
-    select b.name, b.is_own, m.sov::float as sov, m.mention_rate::float as mention_rate,
+    select b.id as brand_id, b.name, b.is_own, m.sov::float as sov, m.mention_rate::float as mention_rate,
            m.avg_position::float as avg_position
     from brand_metrics m join brands b on b.id = m.brand_id
     where m.run_id = ${runId} order by m.sov desc`;

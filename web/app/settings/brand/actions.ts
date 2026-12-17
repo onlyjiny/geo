@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit, domains, list } from "@/lib/audit";
-import { currentUser } from "@/lib/auth";
+import { currentUser, requirePerm } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { clashes, match, type BrandTerms } from "@/lib/matching";
 
@@ -37,6 +37,12 @@ function read(form: FormData) {
  * Returns an error message (the form keeps what was typed) or redirects on success.
  */
 export async function saveBrand(_prev: string | undefined, form: FormData): Promise<string | undefined> {
+  const own = Number(form.get("id")) ? (await sql()`select is_own from brands where id = ${Number(form.get("id"))}`)[0]?.is_own : false;
+  try {
+    await requirePerm(own ? "brand.edit" : "competitors.edit");
+  } catch (e) {
+    return e instanceof Error ? e.message : "권한이 없습니다.";
+  }
   const id = Number(form.get("id") ?? 0);
   const isNew = !id;
   const f = read(form);
@@ -68,6 +74,7 @@ export async function saveBrand(_prev: string | undefined, form: FormData): Prom
 }
 
 export async function setTracked(form: FormData) {
+  await requirePerm("competitors.edit");
   const id = Number(form.get("id"));
   const tracked = form.get("tracked") === "1";
   const by = await currentUser();
@@ -77,6 +84,7 @@ export async function setTracked(form: FormData) {
 }
 
 export async function deleteCompetitor(form: FormData) {
+  await requirePerm("competitors.delete");
   const id = Number(form.get("id"));
   const by = await currentUser();
   const [b] = await sql()`delete from brands where id = ${id} and not is_own returning name`;

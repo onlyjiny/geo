@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { currentUser } from "@/lib/auth";
+import { currentUser, requirePerm } from "@/lib/auth";
 import { sql } from "@/lib/db";
 
 const PROJECT_ID = 1;
@@ -34,6 +34,7 @@ function back(path: string, msg: string): never {
 }
 
 export async function createPrompt(form: FormData) {
+  await requirePerm("prompts.edit");
   const f = read(form);
   if (typeof f === "string") back("/prompts/new", f);
   const by = await currentUser();
@@ -57,6 +58,7 @@ export async function createPrompt(form: FormData) {
 }
 
 export async function updatePrompt(form: FormData) {
+  await requirePerm("prompts.edit");
   const id = Number(form.get("id"));
   const f = read(form);
   if (typeof f === "string") back(`/prompts/${id}/edit`, f);
@@ -79,6 +81,7 @@ function ids(list: unknown): number[] {
 
 /** Bulk actions from the prompt list. Delete keeps the row (past responses point to it) and hides it. */
 export async function bulkPrompts(action: "activate" | "deactivate" | "core" | "explore" | "delete" | "restore", list: number[]) {
+  await requirePerm("prompts.edit");
   const target = ids(list);
   if (target.length === 0) return { error: "선택한 프롬프트가 없습니다." };
   const by = await currentUser();
@@ -99,6 +102,7 @@ export async function bulkPrompts(action: "activate" | "deactivate" | "core" | "
 }
 
 export async function deletePrompt(form: FormData) {
+  await requirePerm("prompts.edit");
   const id = Number(form.get("id"));
   await bulkPrompts("delete", [id]);
   back("/prompts?set=deleted", "삭제했습니다. 이 목록에서 복원할 수 있습니다.");

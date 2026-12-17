@@ -1,6 +1,7 @@
 import "@/lib/env";
 import { connection } from "next/server";
 import { RunPanel } from "@/components/RunPanel";
+import { allowed } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { dt, RUN_STATUS, RUN_TYPE, SCOPE, usd } from "@/lib/format";
 
@@ -21,7 +22,7 @@ export default async function Runs() {
         </div>
       </div>
       <div className="stack">
-        <RunPanel />
+        <RunPanel canRun={await allowed("runs.execute")} />
         <div className="card">
           <h2>최근 수집 이력</h2>
           <table>

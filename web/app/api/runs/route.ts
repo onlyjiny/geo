@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { currentUser } from "@/lib/auth";
+import { checkPerm } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { ACTIVE, estimate, trigger, type Scope } from "@/lib/runs";
 
@@ -19,6 +19,8 @@ export async function GET() {
 
 /** Manual run (FR-COL-08): checks budget and duplicates, records, then starts the worker. */
 export async function POST(req: NextRequest) {
+  const who = await checkPerm("runs.execute");
+  if ("error" in who) return NextResponse.json({ error: who.error }, { status: who.status });
   const body = await req.json().catch(() => ({}));
   const scope: Scope = ["core", "explore", "selected"].includes(body.scope) ? body.scope : "core";
   const promptIds: number[] = Array.isArray(body.promptIds) ? body.promptIds.map(Number).filter(Boolean) : [];
@@ -26,7 +28,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "선택한 프롬프트가 없습니다." }, { status: 400 });
   }
   const official = scope === "core" && body.official !== false;
-  const user = await currentUser();
+  const user = who.login;
   const est = await estimate(scope, promptIds);
   if (est.calls === 0) return NextResponse.json({ error: "켜진 엔진이 없거나 프롬프트가 없습니다." }, { status: 400 });
   if (est.overBudget) {

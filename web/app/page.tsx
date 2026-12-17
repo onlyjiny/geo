@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { RunPanel } from "@/components/RunPanel";
+import { allowed } from "@/lib/auth";
 import { Bar, Trend } from "@/components/Trend";
 import { dt, grade, num, pct } from "@/lib/format";
 import {
@@ -49,7 +50,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
             {scope && ` · ${scope}`}
           </div>
         </div>
-        <RunPanel compact />
+        <RunPanel compact canRun={await allowed("runs.execute")} />
       </div>
       <FilterBar value={f} periods={PERIODS} engines={opts.engines} products={opts.products} />
 

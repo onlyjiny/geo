@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
-import { currentUser } from "@/lib/auth";
+import { currentUser, requirePerm } from "@/lib/auth";
 import { canEncrypt, isKnown, isSecret, remove, save, syncEngines, PLAIN_DEFS } from "@/lib/settings";
 
 function done(back: string, msg: string): never {
@@ -18,6 +18,7 @@ const backOf = (form: FormData) => {
 
 /** Save one API key. The value never goes back to the browser; only a masked hint is shown. */
 export async function saveSecret(form: FormData) {
+  await requirePerm("system.edit");
   const back = backOf(form);
   const key = String(form.get("key") ?? "");
   const value = String(form.get("value") ?? "").trim();
@@ -32,6 +33,7 @@ export async function saveSecret(form: FormData) {
 }
 
 export async function clearSetting(form: FormData) {
+  await requirePerm("system.edit");
   const back = backOf(form);
   const key = String(form.get("key") ?? "");
   if (!isKnown(key)) done(back, "알 수 없는 항목입니다.");
@@ -51,6 +53,7 @@ const RANGES: Record<string, [number, number, string]> = {
 
 /** Save whichever plain settings the submitted form contains. */
 export async function savePlain(form: FormData) {
+  await requirePerm("system.edit");
   const back = backOf(form);
   const by = await currentUser();
   const values: Record<string, string> = {};

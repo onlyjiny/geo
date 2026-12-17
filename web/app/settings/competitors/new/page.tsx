@@ -1,3 +1,4 @@
+import { Guard } from "@/components/ReadOnly";
 import Link from "next/link";
 import { BrandForm } from "@/components/BrandForm";
 import { Flash } from "@/components/Flash";
@@ -9,7 +10,7 @@ export default async function NewCompetitor({ searchParams }: { searchParams: Pr
     <>
       <div className="sub"><Link href="/settings/competitors">경쟁사</Link> / 추가</div>
       <Flash msg={msg} />
-      <BrandForm action={saveBrand} cancel="/settings/competitors" />
+      <Guard perm="competitors.edit"><BrandForm action={saveBrand} cancel="/settings/competitors" /></Guard>
     </>
   );
 }

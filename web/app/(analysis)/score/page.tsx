@@ -89,8 +89,7 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
     <>
       <div className="page-head">
         <div>
-          <div className="sub"><Link href="/">대시보드</Link> / GEO Score</div>
-          <h1>GEO Score</h1>
+          <h1>GEO 점수</h1>
           <div className="sub">
             {win.current.length ? win.label : "선택한 기간에 공식 수집 결과가 없습니다."}
             {win.previous.length > 0 && ` · 비교: 직전 기간 공식 수집 ${win.previous.length}회`}
@@ -106,7 +105,7 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
         <div className="stack">
           <div className="grid g3">
             <div className="card kpi">
-              <div className="label">GEO Score</div>
+              <div className="label">GEO 점수</div>
               <div className="row" style={{ alignItems: "baseline" }}>
                 <div className="score-big">{num(m.geo_score, 0)}</div>
                 <div style={{ fontSize: 28, fontWeight: 700 }}>{grade(m.geo_score)}</div>

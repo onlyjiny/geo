@@ -1,3 +1,4 @@
+import { allowed } from "@/lib/auth";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Flash } from "@/components/Flash";
@@ -9,6 +10,7 @@ import { setTracked } from "../brand/actions";
 
 export default async function Competitors({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   await connection();
+  const canEdit = await allowed("competitors.edit");
   const { msg } = await searchParams;
   const run = await latestOfficialRun();
   const rows = await sql()`
@@ -27,7 +29,7 @@ export default async function Competitors({ searchParams }: { searchParams: Prom
             <h2>경쟁사</h2>
             <div className="sub">언급 매칭 기준 · 추적 중 {tracked}곳{run && ` · 언급률·SOV는 공식 수집 #${run.id} 기준`}</div>
           </div>
-          <Link className="btn primary" href="/settings/competitors/new">+ 경쟁사 추가</Link>
+          {canEdit && <Link className="btn primary" href="/settings/competitors/new">+ 경쟁사 추가</Link>}
         </div>
         <div className="scroll-x"><table>
           <thead>
@@ -45,7 +47,7 @@ export default async function Competitors({ searchParams }: { searchParams: Prom
                 <td className="sub">{[...b.aliases, ...b.variants].filter((a: string) => a !== b.name).join(", ") || "–"}</td>
                 <td className="num">{b.mention_rate == null ? "–" : pct(b.mention_rate)}</td>
                 <td className="num">{b.sov == null ? "–" : pct(b.sov, 1)}</td>
-                <td><Toggle action={setTracked} id={b.id} field="tracked" on={b.tracked} label={`${b.name} 추적`} /></td>
+                <td>{canEdit ? <Toggle action={setTracked} id={b.id} field="tracked" on={b.tracked} label={`${b.name} 추적`} /> : b.tracked ? "켜짐" : "꺼짐"}</td>
                 <td className="nowrap"><Link href={`/settings/competitors/${b.id}`}>편집</Link></td>
               </tr>
             ))}

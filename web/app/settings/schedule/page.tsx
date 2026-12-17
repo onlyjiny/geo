@@ -1,7 +1,9 @@
+import { Guard } from "@/components/ReadOnly";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Flash } from "@/components/Flash";
 import { RunPanel } from "@/components/RunPanel";
+import { allowed } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { dt, pct, RUN_STATUS, RUN_TYPE, SCOPE } from "@/lib/format";
 import { describe, FREQ_LABEL, WEEKDAYS, type Sched } from "@/lib/schedule";
@@ -43,7 +45,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
           <h2>수집 주기</h2>
           <div className="sub">시각은 한국 시간입니다. GitHub Actions가 매시 정각 몇 분 뒤에 확인해 시작하므로 실제 시작은 최대 1시간 정도 늦어질 수 있습니다.</div>
         </div>
-        <div className="grid g2">
+        <Guard perm="schedule.edit"><div className="grid g2">
           {schedules.map((x) => (
             <form key={x.id} action={saveSchedule} className="card stack" style={{ background: "#fafbfc" }}>
               <input type="hidden" name="id" value={x.id} />
@@ -82,10 +84,10 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
               </div>
             </form>
           ))}
-        </div>
+        </div></Guard>
       </div>
 
-      <form action={savePlain} className="card stack">
+      <Guard perm="schedule.edit"><form action={savePlain} className="card stack">
         <input type="hidden" name="_back" value="/settings/schedule" />
         <h2>수집 조건</h2>
         <div className="form-grid">
@@ -103,7 +105,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
           </div>
         </div>
         <div><button className="btn primary">저장</button></div>
-      </form>
+      </form></Guard>
 
       <div className="card">
         <h2>다음 실행</h2>
@@ -125,7 +127,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
         </table>
       </div>
 
-      <RunPanel />
+      <RunPanel canRun={await allowed("runs.execute")} />
 
       <div className="card">
         <div className="card-head">

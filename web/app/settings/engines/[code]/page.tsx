@@ -1,3 +1,5 @@
+import { Guard } from "@/components/ReadOnly";
+import { allowed } from "@/lib/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -22,14 +24,14 @@ export default async function EditEngine({ params, searchParams }: { params: Pro
     <>
       <div className="row between">
         <div className="sub"><Link href="/settings/engines">AI 엔진·채널</Link> / {e.label}</div>
-        {!e.builtin && n === 0 && <ConfirmButton action={deleteEngine} id={code} text={`'${e.label}' 엔진을 삭제할까요?`} />}
+        {!e.builtin && n === 0 && (await allowed("engines.edit")) && <ConfirmButton action={deleteEngine} id={code} text={`'${e.label}' 엔진을 삭제할까요?`} />}
       </div>
       <Flash msg={msg} />
-      <EngineForm
+      <Guard perm="engines.edit"><EngineForm
         action={updateEngine}
         engine={{ code: e.code, label: e.label, engine: e.engine, channel: e.channel, adapter: e.adapter, model: e.model, samples: e.samples, unit_cost_usd: e.unit_cost_usd }}
         defaults={{ samples: s.SAMPLES, models: { [e.adapter]: def } }}
-      />
+      /></Guard>
       <div className="sub">
         수집한 응답 {n.toLocaleString()}건 · {e.builtin ? "기본 엔진은 삭제 대신 사용을 끕니다." : n > 0 ? "수집 기록이 있어 삭제 대신 사용을 끕니다." : ""}
       </div>

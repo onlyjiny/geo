@@ -213,3 +213,32 @@ begin
     insert into migrations (name) values ('settings_v1');
   end if;
 end $$;
+
+-- ---------------------------------------------------------------------------
+-- Users and sign-in (web/lib/auth.ts creates the same tables if missing, and the
+-- first super admin 'admin' with a temporary password that must be changed at first login).
+-- role: admin = 슈퍼 어드민, operator = 수집 실행자, viewer = 일반 사용자
+-- ---------------------------------------------------------------------------
+create table if not exists users (
+  id            serial primary key,
+  login         text not null unique,
+  name          text not null,
+  role          text not null check (role in ('admin','operator','viewer')),
+  password_hash text not null,               -- scrypt$<salt>$<hash>
+  must_change   boolean not null default true,
+  active        boolean not null default true,
+  failed_count  int not null default 0,
+  locked_until  timestamptz,
+  last_login_at timestamptz,
+  created_by    text,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz
+);
+
+create table if not exists sessions (
+  token_hash  text primary key,              -- SHA-256 of the cookie token
+  user_id     int not null references users(id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  expires_at  timestamptz not null
+);
+create index if not exists sessions_user_idx on sessions (user_id);

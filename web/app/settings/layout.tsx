@@ -1,6 +1,8 @@
 import { SettingsNav } from "@/components/SettingsNav";
+import { getUser } from "@/lib/auth";
+import { can } from "@/lib/roles";
 
-export default function SettingsLayout({ children }: { children: React.ReactNode }) {
+export default async function SettingsLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
       <div className="page-head">
@@ -10,7 +12,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
         </div>
       </div>
       <div className="settings">
-        <SettingsNav />
+        <SettingsNav admin={can((await getUser())?.role, "users.manage")} />
         <div className="stack" style={{ minWidth: 0 }}>{children}</div>
       </div>
     </>

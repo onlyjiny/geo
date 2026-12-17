@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { PromptForm } from "@/components/PromptForm";
+import { Guard } from "@/components/ReadOnly";
 import { createPrompt } from "../actions";
 
 export default async function NewPrompt({ searchParams }: { searchParams: Promise<{ msg?: string; set?: string }> }) {
@@ -16,7 +17,7 @@ export default async function NewPrompt({ searchParams }: { searchParams: Promis
       </div>
       <div className="stack">
         {msg && <div className="error">{msg}</div>}
-        <PromptForm action={createPrompt} prompt={{ set_type: set === "explore" ? "explore" : "core" }} cancelHref="/prompts" />
+        <Guard perm="prompts.edit"><PromptForm action={createPrompt} prompt={{ set_type: set === "explore" ? "explore" : "core" }} cancelHref="/prompts" /></Guard>
       </div>
     </>
   );

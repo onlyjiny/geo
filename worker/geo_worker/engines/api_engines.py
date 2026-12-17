@@ -138,8 +138,10 @@ def claude_api(prompt: str, model: str | None = None) -> EngineResult:
     client = anthropic.Anthropic()
     model = model or config.CLAUDE_ENGINE_MODEL
     messages = [{"role": "user", "content": prompt}]
-    texts, cites, queries, cost = [], [], [], 0.0
+    texts, cites, results, queries, cost = [], [], [], [], 0.0
+    container = None
     for _ in range(4):  # continue on pause_turn (long server-tool turns)
+        extra = {"container": container} if container else {}
         resp = client.beta.messages.create(
             model=model,
             max_tokens=16000,
@@ -153,13 +155,20 @@ def claude_api(prompt: str, model: str | None = None) -> EngineResult:
             }],
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
+            **extra,
         )
         cost += claude_cost(model, resp.usage)
+        container = getattr(getattr(resp, "container", None), "id", None) or container
         for block in resp.content:
             if block.type == "server_tool_use" and getattr(block, "name", "") == "web_search":
                 q = (getattr(block, "input", None) or {}).get("query")
                 if q:
                     queries.append(q)
+            if block.type == "web_search_tool_result":
+                # Pages the search returned (also those run from inside dynamic filtering's code).
+                content = getattr(block, "content", None)
+                if isinstance(content, list):
+                    results += [cite(getattr(r, "url", None), getattr(r, "title", None)) for r in content]
             if block.type == "text":
                 texts.append(block.text)
                 for c in getattr(block, "citations", None) or []:
@@ -168,6 +177,13 @@ def claude_api(prompt: str, model: str | None = None) -> EngineResult:
             raise RuntimeError("Claude declined to answer (refusal)")
         if resp.stop_reason != "pause_turn":
             break
-        messages = [messages[0], {"role": "assistant", "content": resp.content}]
-    return EngineResult("".join(texts), dedupe(cites), cost, {"model": getattr(resp, "model", None) or model,
-         **searched(queries, cites)})
+        # Keep every paused response, in order, and continue in the same container.
+        messages = messages + [{"role": "assistant", "content": resp.content}]
+    cites, results = dedupe(cites), dedupe(results)
+    # With dynamic filtering the answer may carry no citation objects even though it searched.
+    # Then fall back to the pages the search returned, as the Perplexity collector does.
+    cited_from = "answer" if cites else ("search_results" if results else None)
+    return EngineResult("".join(texts), cites or results, cost, {
+        "model": getattr(resp, "model", None) or model, "cited_from": cited_from,
+        "answer_citations": len(cites), "search_results": len(results),
+        **searched(queries, cites or results)})

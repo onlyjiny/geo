@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Highlight, HighlightLegend } from "@/components/Highlight";
 import { RunPanel } from "@/components/RunPanel";
+import { allowed } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { dt, num } from "@/lib/format";
 import type { BrandTerms } from "@/lib/matching";
@@ -51,7 +52,7 @@ export default async function PromptDetail({ params, searchParams }: {
         select r.id, r.engine_code, e.label, e.channel, r.sample_no, r.status, r.answer_text, r.citations, r.error,
                a.own_mentioned, a.own_position, a.own_cited, a.sentiment::float as sentiment, a.risk_level, a.risk_codes,
                a.risk_evidence, a.brands, a.analyzer, coalesce(a.products, '{}') as products, r.model,
-               r.raw->'searched' as searched, coalesce(r.raw->'queries', '[]') as queries
+               r.raw->'searched' as searched, coalesce(r.raw->'queries', '[]') as queries, r.raw->>'cited_from' as cited_from
         from responses r join engines e on e.code = r.engine_code
         left join analyses a on a.response_id = r.id
         where r.run_id = ${run.id} and r.prompt_id = ${id}
@@ -95,13 +96,13 @@ export default async function PromptDetail({ params, searchParams }: {
             {!prompt.deleted_at && !prompt.active && <span className="badge">수집 제외</span>}
           </div>
         </div>
-        {!prompt.deleted_at && <Link className="btn" href={`/prompts/${id}/edit`}>수정</Link>}
+        {!prompt.deleted_at && (await allowed("prompts.edit")) && <Link className="btn" href={`/prompts/${id}/edit`}>수정</Link>}
       </div>
       <div className="stack">
         {sp.msg && <div className="notice">{sp.msg}</div>}
         {prompt.deleted_at
           ? <div className="notice">삭제된 프롬프트입니다. 프롬프트 → 삭제됨 목록에서 복원할 수 있습니다.</div>
-          : <RunPanel promptIds={[id]} />}
+          : <RunPanel promptIds={[id]} canRun={await allowed("runs.execute")} />}
 
         {runs.length === 0 ? (
           <div className="card">아직 수집된 응답이 없습니다.</div>
@@ -262,9 +263,13 @@ export default async function PromptDetail({ params, searchParams }: {
                           : "(AI 답변이 표시되지 않은 검색 결과)"}
                       </div>
                     </details>
+                    {r.citations.length === 0 && r.channel === "api" && r.searched === true && (
+                      <div className="sub muted">인용 없음: 웹 검색은 했지만 답변에 인용 표시가 없습니다. 12/16 이전 수집분은 검색 결과 링크도 저장하지 않았습니다.</div>
+                    )}
                     {r.citations.length > 0 && (
                       <div className="sub">
-                        인용 {r.citations.length}건:{" "}
+                        {r.cited_from === "search_results" ? "검색 결과 출처" : "인용"} {r.citations.length}건
+                        {r.cited_from === "search_results" && <span className="muted"> (답변에 인용 표시가 없어 검색한 페이지로 대신함)</span>}:{" "}
                         {r.citations.map((c: Cite, i: number) => {
                           const b = domainOf(host(c));
                           return (

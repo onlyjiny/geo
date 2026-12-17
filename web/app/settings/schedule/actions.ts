@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
-import { currentUser } from "@/lib/auth";
+import { currentUser, requirePerm } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { describe, nextRun, type Sched } from "@/lib/schedule";
 
@@ -14,6 +14,7 @@ function back(msg: string): never {
 
 /** Save one schedule (FR-SET-06) and plan its next run. */
 export async function saveSchedule(form: FormData) {
+  await requirePerm("schedule.edit");
   const id = Number(form.get("id"));
   const [cur] = await sql()`select * from schedules where id = ${id}`;
   if (!cur) back("스케줄을 찾을 수 없습니다.");

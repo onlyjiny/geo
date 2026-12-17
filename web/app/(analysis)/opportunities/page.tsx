@@ -56,7 +56,6 @@ export default async function Opportunities({ searchParams }: { searchParams: SP
     <>
       <div className="page-head">
         <div>
-          <div className="sub"><Link href="/">대시보드</Link> / 기회 프롬프트</div>
           <h1>기회 프롬프트</h1>
           <div className="sub">{win.current.length ? win.label : "선택한 기간에 공식 수집 결과가 없습니다."}{scope && ` · ${scope}`}</div>
         </div>

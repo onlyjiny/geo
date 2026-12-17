@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { PromptTable, type PromptRow } from "@/components/PromptTable";
+import { allowed } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { latestOfficialRun } from "@/lib/queries";
 
@@ -12,6 +13,7 @@ const TABS = [
 
 export default async function Prompts({ searchParams }: { searchParams: Promise<{ set?: string; msg?: string }> }) {
   await connection();
+  const canEdit = await allowed("prompts.edit");
   const sp = await searchParams;
   const set = TABS.some((t) => t.v === sp.set) ? sp.set! : "core";
   const run = await latestOfficialRun();
@@ -51,7 +53,7 @@ export default async function Prompts({ searchParams }: { searchParams: Promise<
               {t.l} {count(t.v)}
             </Link>
           ))}
-          <Link className="btn primary" href={`/prompts/new${set === "explore" ? "?set=explore" : ""}`}>+ 프롬프트 추가</Link>
+          {canEdit && <Link className="btn primary" href={`/prompts/new${set === "explore" ? "?set=explore" : ""}`}>+ 프롬프트 추가</Link>}
         </div>
       </div>
       {sp.msg && <div className="notice" style={{ marginBottom: 10 }}>{sp.msg}</div>}
@@ -60,6 +62,8 @@ export default async function Prompts({ searchParams }: { searchParams: Promise<
         rows={prompts as unknown as PromptRow[]}
         engines={engines.map((e) => ({ code: e.code as string, label: e.label as string }))}
         set={set}
+        canEdit={canEdit}
+        canRun={await allowed("runs.execute")}
       />
     </>
   );

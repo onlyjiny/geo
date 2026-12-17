@@ -12,11 +12,11 @@ const ITEMS = [
   { href: "/settings/keys", label: "API 키·수집 모드" },
 ];
 
-export function SettingsNav() {
+export function SettingsNav({ admin }: { admin: boolean }) {
   const path = usePathname();
   return (
     <nav className="subnav" aria-label="설정 메뉴">
-      {ITEMS.map((i) => (
+      {(admin ? [...ITEMS, { href: "/settings/users", label: "사용자 관리" }] : ITEMS).map((i) => (
         <Link key={i.href} href={i.href} className={path.startsWith(i.href) ? "active" : undefined}
               aria-current={path.startsWith(i.href) ? "page" : undefined}>
           {i.label}

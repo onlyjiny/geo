@@ -1,3 +1,4 @@
+import { Guard } from "@/components/ReadOnly";
 import { connection } from "next/server";
 import { BrandForm } from "@/components/BrandForm";
 import { Flash } from "@/components/Flash";
@@ -29,7 +30,7 @@ export default async function BrandEntity({ searchParams }: { searchParams: Prom
       <Flash msg={msg} />
       <div className="split">
         <div className="stack">
-          <BrandForm action={saveBrand} brand={own} />
+          <Guard perm="brand.edit"><BrandForm action={saveBrand} brand={own} /></Guard>
           {own?.updated_at && <div className="sub">마지막 수정 {dt(own.updated_at)}</div>}
         </div>
         <div className="stack">

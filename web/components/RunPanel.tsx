@@ -20,6 +20,8 @@ type Active = {
   engines?: { engine_code: string; label: string; done: number; failed: number }[];
 };
 
+const NO_RUN = "수집 실행 권한이 없습니다 (슈퍼 어드민·수집 실행자만 가능).";
+
 const SCOPES = [
   { v: "core", l: "핵심 세트 전체" },
   { v: "explore", l: "탐색 세트" },
@@ -27,7 +29,7 @@ const SCOPES = [
 ];
 
 /** Manual run (FR-COL-08): scope → estimate → run, then live progress with cancel. */
-export function RunPanel({ compact = false, promptIds = [] }: { compact?: boolean; promptIds?: number[] }) {
+export function RunPanel({ compact = false, promptIds = [], canRun = true }: { compact?: boolean; promptIds?: number[]; canRun?: boolean }) {
   const idKey = promptIds.join(",");
   const router = useRouter();
   const [scope, setScope] = useState(promptIds.length ? "selected" : "core");
@@ -94,7 +96,7 @@ export function RunPanel({ compact = false, promptIds = [] }: { compact?: boolea
           <h2 style={{ margin: 0 }}>
             수집 #{run.id} {run.status === "queued" ? "대기 중" : run.status === "cancel_requested" ? "취소 중" : "실행 중"}
           </h2>
-          <button className="btn danger" onClick={() => cancel(run.id)} disabled={run.status === "cancel_requested"}>
+          <button className="btn danger" onClick={() => cancel(run.id)} disabled={!canRun || run.status === "cancel_requested"}>
             실행 취소
           </button>
         </div>
@@ -122,7 +124,7 @@ export function RunPanel({ compact = false, promptIds = [] }: { compact?: boolea
   if (compact) {
     return (
       <div className="row">
-        <button className="btn primary" onClick={start} disabled={busy}>지금 수집 실행</button>
+        <button className="btn primary" onClick={start} disabled={busy || !canRun} title={canRun ? undefined : NO_RUN}>지금 수집 실행</button>
         {msg && <span className="sub">{msg}</span>}
       </div>
     );
@@ -166,10 +168,11 @@ export function RunPanel({ compact = false, promptIds = [] }: { compact?: boolea
       {est && est.engines.length === 0 && <div className="notice">켜진 엔진이 없습니다. 설정 화면에서 API 키를 입력하세요.</div>}
       {est?.overBudget && <div className="error">이번 달 사용 한도를 넘어 실행할 수 없습니다.</div>}
       <div>
-        <button className="btn primary" onClick={start} disabled={busy || !est || est.overBudget || est.calls === 0}>
+        <button className="btn primary" onClick={start} disabled={!canRun || busy || !est || est.overBudget || est.calls === 0} title={canRun ? undefined : NO_RUN}>
           지금 실행
         </button>
       </div>
+      {!canRun && <div className="readonly-note">{NO_RUN}</div>}
       {msg && <div className="notice">{msg}</div>}
     </div>
   );
