@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
-import { logout } from "@/app/account/actions";
-import { PasswordForm } from "@/components/AuthForms";
+import { LogoutButton, PasswordForm } from "@/components/AuthForms";
 import { getUser } from "@/lib/auth";
 import { roleLabel } from "@/lib/roles";
 
@@ -25,7 +24,7 @@ export default async function Password({ searchParams }: { searchParams: SP }) {
         {ok && <div className="notice">비밀번호를 바꿨습니다. 다른 브라우저의 로그인은 해제됐습니다.</div>}
         <PasswordForm />
         {u.must_change && (
-          <form action={logout}><button className="btn">로그아웃</button></form>
+          <div><LogoutButton className="btn" /></div>
         )}
       </div>
     </div>

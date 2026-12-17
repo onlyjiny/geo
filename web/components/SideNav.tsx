@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { logout } from "@/app/account/actions";
+import { LogoutButton } from "@/components/AuthForms";
 import { ANALYSIS } from "@/lib/nav";
 
 type Item = { href: string; label: string; match: string[]; children?: { href: string; label: string }[] };
@@ -49,7 +49,7 @@ export function SideNav({ user }: { user: { name: string; login: string; role: s
         <div className="me-role">{user.role}</div>
         <div className="me-links">
           <Link href="/account/password" className={hit(path, "/account/password") ? "active" : undefined}>비밀번호 변경</Link>
-          <form action={logout}><button type="submit">로그아웃</button></form>
+          <LogoutButton />
         </div>
       </div>
     </nav>

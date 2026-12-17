@@ -1,12 +1,15 @@
-import { redirect } from "next/navigation";
-import { LoginForm } from "@/components/AuthForms";
+import { GoTo, LoginForm } from "@/components/AuthForms";
 import { getUser } from "@/lib/auth";
+import { safeNext } from "@/lib/next-path";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function Login({ searchParams }: { searchParams: SP }) {
-  if (await getUser()) redirect("/");
   const next = (await searchParams).next;
+  // Already signed in (also right after the login action, when Next.js re-renders this page):
+  // go on with a full page load so the root layout draws the signed-in frame.
+  const user = await getUser();
+  if (user) return <GoTo to={user.must_change ? "/account/password" : safeNext(next)} />;
   return (
     <div className="auth-card card">
       <div className="logo" style={{ color: "var(--text)" }}>GEO Admin<small>한국투자증권 · 데모</small></div>
