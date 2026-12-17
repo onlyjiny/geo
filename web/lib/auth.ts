@@ -52,6 +52,58 @@ declare global {
   var __authReady: Promise<void> | undefined;
 }
 
+/**
+ * Tables added after the first deploy (same as the end of db/schema.sql), so the site works
+ * before the worker's next init-db: the site audit and the readiness columns of run_metrics.
+ */
+const LATER_TABLES = `
+create table if not exists audits (
+  id            serial primary key,
+  project_id    int not null references projects(id) on delete cascade,
+  status        text not null default 'queued' check (status in ('queued','running','done','failed')),
+  requested_by  text,
+  base_url      text,
+  pages         int,
+  readiness     numeric,
+  technical     numeric,
+  structured    numeric,
+  site          jsonb,
+  error         text,
+  created_at    timestamptz not null default now(),
+  started_at    timestamptz,
+  finished_at   timestamptz
+);
+create table if not exists audit_pages (
+  audit_id      int not null references audits(id) on delete cascade,
+  url           text not null,
+  source        text not null,
+  weight        numeric not null,
+  cited         int not null default 0,
+  status        int,
+  final_url     text,
+  title         text,
+  text_chars    int,
+  schema_types  text[] not null default '{}',
+  checks        jsonb not null,
+  error         text,
+  primary key (audit_id, url)
+);
+create table if not exists audit_issues (
+  id            serial primary key,
+  audit_id      int not null references audits(id) on delete cascade,
+  check_id      text not null,
+  group_name    text not null,
+  severity      text not null check (severity in ('critical','high','medium','low')),
+  title         text not null,
+  detail        text,
+  recommendation text,
+  pages         int not null default 0,
+  impact        numeric,
+  examples      jsonb
+);
+alter table run_metrics add column if not exists readiness numeric;
+alter table run_metrics add column if not exists readiness_audit_id int;`;
+
 export function ensureAuth(): Promise<void> {
   if (!globalThis.__authReady) {
     globalThis.__authReady = (async () => {
@@ -79,6 +131,7 @@ export function ensureAuth(): Promise<void> {
           expires_at  timestamptz not null
         );
         create index if not exists sessions_user_idx on sessions (user_id);`);
+      await db.unsafe(LATER_TABLES);
       const [{ n }] = await db`select count(*)::int as n from users`;
       if (n === 0) {
         const hash = await hashPassword(DEFAULT_ADMIN.password);

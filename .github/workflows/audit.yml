@@ -1,0 +1,49 @@
+name: audit
+
+# Site AI-readiness audit (사이트 진단): rule-based checks of the own brand's site (robots.txt,
+# AI crawler access, server-rendered text, meta, llms.txt, sitemap, structured data).
+# The admin site dispatches it with the audit_id it queued; it also runs weekly on its own.
+# No API keys or LLM calls: it only fetches the brand's public pages.
+on:
+  schedule:
+    - cron: "17 21 * * 0" # Mondays 06:17 KST
+  workflow_dispatch:
+    inputs:
+      audit_id:
+        description: "Queued audit id from the admin site (empty = new audit)"
+        required: false
+        default: ""
+
+concurrency:
+  group: audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SETTINGS_SECRET: ${{ secrets.SETTINGS_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - name: Prepare database (idempotent)
+        run: uv run geo-worker init-db
+      - name: Run site audit
+        env:
+          AUDIT_ID: ${{ github.event.inputs.audit_id }}
+        run: |
+          if [ -n "$AUDIT_ID" ]; then
+            uv run geo-worker audit --audit-id "$AUDIT_ID"
+          elif [ "${{ github.event_name }}" = "schedule" ]; then
+            uv run geo-worker audit --if-older-than 6 --by schedule
+          else
+            uv run geo-worker audit --by "${{ github.actor }}"
+          fi

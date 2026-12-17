@@ -5,4 +5,5 @@ export const ANALYSIS: { href: string; label: string; filters: boolean }[] = [
   { href: "/opportunities", label: "기회 프롬프트", filters: true },
   { href: "/competition", label: "경쟁 분석", filters: false },
   { href: "/sources", label: "인용 소스", filters: true },
+  { href: "/audit", label: "사이트 진단", filters: false },
 ];

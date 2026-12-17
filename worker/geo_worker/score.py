@@ -1,14 +1,24 @@
 """Run metrics and GEO Score (requirements §4.10, §5).
 
-Readiness (20%) needs the site audit, which the demo does not run, so the GEO Score is
-computed from the other four parts (80%) and rescaled to 0–100.
+Readiness (20%) comes from the latest finished site audit (site_audit.py) when the run is scored.
+Without an audit the score uses the other four parts (80 points) rescaled to 0–100.
 """
 from collections import defaultdict
 
+from . import site_audit
+
 WEIGHTS = {"visibility": 30, "citation": 20, "competitive": 20, "perception": 10}
+READINESS_WEIGHT = 20
 
 
-def _metrics(rows: list[dict], engines_total: int) -> dict:
+def geo_score(parts: dict, readiness: float | None) -> float:
+    total = sum(parts[k] * w for k, w in WEIGHTS.items())
+    if readiness is None:
+        return total / sum(WEIGHTS.values())
+    return (total + READINESS_WEIGHT * readiness) / (sum(WEIGHTS.values()) + READINESS_WEIGHT)
+
+
+def _metrics(rows: list[dict], engines_total: int, readiness: float | None = None) -> dict:
     n = len(rows)
     wsum = sum(r["importance"] for r in rows) or 1
     mention = sum(r["importance"] * r["own_mentioned"] for r in rows) / wsum
@@ -35,7 +45,7 @@ def _metrics(rows: list[dict], engines_total: int) -> dict:
     competitive = 100 * (0.6 * sov + 0.4 * rank_score)
     perception = 100 * (0.7 * (((sentiment or 0) + 1) / 2) + 0.3 * (1 - min(1.0, risk)))
     parts = {"visibility": visibility, "citation": citation, "competitive": competitive, "perception": perception}
-    geo = sum(parts[k] * w for k, w in WEIGHTS.items()) / sum(WEIGHTS.values())
+    geo = geo_score(parts, readiness)
     return {
         "sample_count": n, "mention_rate": mention, "citation_rate": cited, "sov": sov,
         "avg_position": avg_pos, "sentiment": sentiment, "risk_rate": risk, "engine_coverage": coverage,
@@ -60,12 +70,16 @@ def compute(c, run_id: int) -> None:
     if not rows:
         return
     engines_total = len({r["engine_code"] for r in rows})
+    audit = site_audit.latest_readiness(c)
+    readiness = audit["readiness"] if audit else None
     groups = defaultdict(list)
     for r in rows:
         groups[r["engine_code"]].append(r)
     groups["all"] = rows
     for code, g in groups.items():
-        m = _metrics(g, engines_total if code == "all" else 1)
+        m = _metrics(g, engines_total if code == "all" else 1, readiness)
+        m["readiness"] = readiness
+        m["readiness_audit_id"] = audit["id"] if audit else None
         cols = ["run_id", "engine_code", *m.keys()]
         c.execute(
             f"insert into run_metrics ({', '.join(cols)}) values ({', '.join(['%s'] * len(cols))})",

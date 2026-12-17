@@ -116,10 +116,18 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
                       <td className="num" style={{ width: 50 }}>{num(v, 0)}</td>
                     </tr>
                   ))}
-                  <tr>
-                    <td>AI 준비도 (20)</td>
-                    <td colSpan={2} className="sub">사이트 진단 미구현 — 나머지 80점 만점을 100점으로 환산</td>
-                  </tr>
+                  {all.readiness != null ? (
+                    <tr>
+                      <td><Link href="/audit">AI 준비도 (20)</Link></td>
+                      <td><Bar value={all.readiness / 100} /></td>
+                      <td className="num" style={{ width: 50 }}>{num(all.readiness, 0)}</td>
+                    </tr>
+                  ) : (
+                    <tr>
+                      <td><Link href="/audit">AI 준비도 (20)</Link></td>
+                      <td colSpan={2} className="sub">사이트 진단 결과 없음 — 나머지 80점 만점을 100점으로 환산</td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
               <div className="sub" style={{ marginTop: 8 }}>

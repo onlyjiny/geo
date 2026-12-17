@@ -4,7 +4,7 @@ import { Bar } from "@/components/Trend";
 import { grade, num, pct } from "@/lib/format";
 import {
   type Agg, aggregates, confidence, describe, filterOptions, ids, type Metrics, type Part, parseFilters,
-  PERIODS, pick, runWindow, score, scoreBy, WEIGHTS,
+  PERIODS, pick, READINESS_WEIGHT, runWindow, score, scoreBy, WEIGHTS,
 } from "@/lib/metrics";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -73,6 +73,8 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
   const cells = await aggregates([...ids(win.current), ...ids(win.previous)], f);
   const cur = pick(cells, ids(win.current)), prevCells = pick(cells, ids(win.previous));
   const m = score(cur), prev = score(prevCells);
+  const denom = TOTAL + (m?.readiness != null ? READINESS_WEIGHT : 0);
+  const mixed = new Set(cur.map((c) => c.readiness === null)).size > 1;
   const conf = confidence(m);
   const scope = describe(f, opts.engines);
   const engineLabel = (c: string) => opts.engines.find((e) => e.code === c)?.label ?? c;
@@ -147,7 +149,7 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
                     <td className="num">{WEIGHTS[p.key]}</td>
                     <td><Bar value={m[p.key] / 100} /></td>
                     <td className="num">{num(m[p.key], 1)}</td>
-                    <td className="num">{num((m[p.key] * WEIGHTS[p.key]) / TOTAL, 1)}</td>
+                    <td className="num">{num((m[p.key] * WEIGHTS[p.key]) / denom, 1)}</td>
                     <td className="num">{prev ? num(prev[p.key], 1) : "–"}</td>
                     <td className="num"><Change d={prev ? m[p.key] - prev[p.key] : null} /></td>
                     <td>
@@ -156,20 +158,43 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
                     </td>
                   </tr>
                 ))}
-                <tr>
-                  <td><b>AI 준비도</b></td>
-                  <td className="num">20</td>
-                  <td colSpan={6} className="sub">사이트 진단 기능이 없어 아직 계산하지 않습니다. 그동안은 나머지 80점을 100점 만점으로 환산합니다.</td>
-                </tr>
+                {m.readiness !== null ? (
+                  <tr>
+                    <td><b>AI 준비도</b></td>
+                    <td className="num">{READINESS_WEIGHT}</td>
+                    <td><Bar value={m.readiness / 100} /></td>
+                    <td className="num">{num(m.readiness, 1)}</td>
+                    <td className="num">{num((m.readiness * READINESS_WEIGHT) / denom, 1)}</td>
+                    <td className="num">{prev?.readiness != null ? num(prev.readiness, 1) : "–"}</td>
+                    <td className="num"><Change d={prev?.readiness != null ? m.readiness - prev.readiness : null} /></td>
+                    <td>
+                      <div style={{ fontSize: 13 }}>(0.30 × 기술 접근성 + 0.15 × 구조화 데이터) ÷ 0.45</div>
+                      <div className="sub">
+                        수집 당시 최신 <Link href="/audit">사이트 진단</Link> 결과를 씁니다. 엔진·채널·상품 필터와 무관합니다.
+                        콘텐츠 적합성(25%)·신뢰 신호(30%)는 아직 진단하지 않습니다.
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  <tr>
+                    <td><b>AI 준비도</b></td>
+                    <td className="num">{READINESS_WEIGHT}</td>
+                    <td colSpan={6} className="sub">
+                      {m.readiness === null && mixed
+                        ? "기간 안에 사이트 진단 전후 수집이 섞여 있어 이 기간은 준비도를 빼고 80점을 100점 만점으로 환산했습니다."
+                        : <>이 수집 때는 사이트 진단 결과가 없어 나머지 80점을 100점 만점으로 환산했습니다. <Link href="/audit">사이트 진단</Link>을 실행하면 다음 수집부터 반영됩니다.</>}
+                    </td>
+                  </tr>
+                )}
                 <tr>
                   <td><b>GEO Score</b></td>
-                  <td className="num">{TOTAL}</td>
+                  <td className="num">{denom}</td>
                   <td><Bar value={m.geo_score / 100} /></td>
                   <td className="num"><b>{num(m.geo_score, 1)}</b></td>
                   <td className="num"><b>{num(m.geo_score, 1)}</b></td>
                   <td className="num">{prev ? num(prev.geo_score, 1) : "–"}</td>
                   <td className="num"><Change d={prev ? m.geo_score - prev.geo_score : null} /></td>
-                  <td className="sub">Σ(영역 점수 × 가중치) ÷ {TOTAL} · 기여 = 영역 점수 × 가중치 ÷ {TOTAL}</td>
+                  <td className="sub">Σ(영역 점수 × 가중치) ÷ {denom} · 기여 = 영역 점수 × 가중치 ÷ {denom}</td>
                 </tr>
               </tbody>
             </table>

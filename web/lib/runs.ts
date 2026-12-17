@@ -48,18 +48,27 @@ export async function triggerMode(): Promise<"github" | "local" | "none"> {
 }
 
 export async function trigger(runId: number): Promise<string> {
+  return start("collect.yml", { run_id: String(runId) }, ["run", "--run-id", String(runId)]);
+}
+
+/** Start the site audit worker (.github/workflows/audit.yml, or `geo-worker audit` locally). */
+export async function triggerAudit(auditId: number): Promise<string> {
+  return start("audit.yml", { audit_id: String(auditId) }, ["audit", "--audit-id", String(auditId)]);
+}
+
+async function start(workflow: string, inputs: Record<string, string>, args: string[]): Promise<string> {
   const s = await effective();
   const token = s.GITHUB_TOKEN;
   const repo = s.GITHUB_REPO; // "owner/name"
   if (token && repo) {
-    const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/collect.yml/dispatches`, {
+    const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
       },
-      body: JSON.stringify({ ref: process.env.GITHUB_REF_NAME ?? "main", inputs: { run_id: String(runId) } }),
+      body: JSON.stringify({ ref: process.env.GITHUB_REF_NAME ?? "main", inputs }),
     });
     if (!res.ok) throw new Error(`GitHub dispatch failed: ${res.status} ${await res.text()}`);
     return "github";
@@ -67,7 +76,7 @@ export async function trigger(runId: number): Promise<string> {
   if (process.env.LOCAL_WORKER === "1") {
     const base = process.cwd();
     const cwd = path.basename(base) === "web" ? path.resolve(base, "../worker") : path.resolve(base, "worker");
-    const child = spawn("uv", ["run", "geo-worker", "run", "--run-id", String(runId)], {
+    const child = spawn("uv", ["run", "geo-worker", ...args], {
       cwd,
       detached: true,
       stdio: "ignore",

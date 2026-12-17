@@ -1,7 +1,7 @@
 import argparse
 import logging
 
-from . import config, db, runner, schedule, settings
+from . import config, db, runner, schedule, settings, site_audit
 
 
 def main() -> None:
@@ -17,6 +17,11 @@ def main() -> None:
     r.add_argument("--scheduled", action="store_true", help="create an official scheduled run of the core set")
     r.add_argument("--scope", choices=["core", "explore"], default="core", help="for a new manual run")
     r.add_argument("--by", default="cli")
+    a = sub.add_parser("audit", help="site AI-readiness audit of the own brand's domain")
+    a.add_argument("--audit-id", type=int, help="process this queued audit (created by the web app)")
+    a.add_argument("--if-older-than", type=int, metavar="DAYS", help="only when the last audit is older than this")
+    a.add_argument("--site", help="audit this URL instead of the own brand's first domain")
+    a.add_argument("--by", default="cli")
     args = ap.parse_args()
 
     if args.cmd == "init-db":
@@ -46,6 +51,18 @@ def main() -> None:
                     run_id = runner.create_run(c, "manual", args.scope, args.scope == "core", args.by)
         print(f"processing run #{run_id} (mock={config.MOCK_MODE})")
         runner.process(run_id)
+    elif args.cmd == "audit":
+        with db.conn() as c:
+            c.execute("""update audits set status = 'failed', error = 'timed out', finished_at = now()
+                         where status in ('queued', 'running') and created_at < now() - interval '1 hour'""")
+            audit_id = args.audit_id
+            if not audit_id:
+                if args.if_older_than is not None and not site_audit.due(c, args.if_older_than):
+                    print("site audit is recent; skipped")
+                    return
+                audit_id = site_audit.create(c, args.by)
+            print(f"site audit #{audit_id}")
+            site_audit.process(c, audit_id, args.site)
 
 
 if __name__ == "__main__":

@@ -242,3 +242,59 @@ create table if not exists sessions (
   expires_at  timestamptz not null
 );
 create index if not exists sessions_user_idx on sessions (user_id);
+
+-- ---------------------------------------------------------------------------
+-- Site AI-readiness audit (§4.8). worker/geo_worker/site_audit.py fills these.
+-- readiness / technical / structured are 0–100. readiness currently covers the rule-based
+-- groups (technical 30, structured 15) and is rescaled to 100; content and trust come later.
+-- ---------------------------------------------------------------------------
+create table if not exists audits (
+  id            serial primary key,
+  project_id    int not null references projects(id) on delete cascade,
+  status        text not null default 'queued' check (status in ('queued','running','done','failed')),
+  requested_by  text,
+  base_url      text,
+  pages         int,
+  readiness     numeric,
+  technical     numeric,
+  structured    numeric,
+  site          jsonb,               -- robots.txt, crawler tests, llms.txt, sitemap, per-check scores
+  error         text,
+  created_at    timestamptz not null default now(),
+  started_at    timestamptz,
+  finished_at   timestamptz
+);
+
+create table if not exists audit_pages (
+  audit_id      int not null references audits(id) on delete cascade,
+  url           text not null,
+  source        text not null,       -- home | cited | sitemap
+  weight        numeric not null,    -- page importance in the readiness score
+  cited         int not null default 0,
+  status        int,
+  final_url     text,
+  title         text,
+  text_chars    int,
+  schema_types  text[] not null default '{}',
+  checks        jsonb not null,      -- {check_id: {score 0–1 | null, detail}}
+  error         text,
+  primary key (audit_id, url)
+);
+
+create table if not exists audit_issues (
+  id            serial primary key,
+  audit_id      int not null references audits(id) on delete cascade,
+  check_id      text not null,
+  group_name    text not null,
+  severity      text not null check (severity in ('critical','high','medium','low')),
+  title         text not null,
+  detail        text,
+  recommendation text,
+  pages         int not null default 0,
+  impact        numeric,             -- readiness points recovered if fixed
+  examples      jsonb
+);
+
+-- GEO Score with readiness: the latest finished audit when the run was scored (null = 80-point rescale).
+alter table run_metrics add column if not exists readiness numeric;
+alter table run_metrics add column if not exists readiness_audit_id int;

@@ -122,6 +122,7 @@ export type Agg = {
   sent_sum: number;
   sent_n: number;
   risk_sum: number;
+  readiness: number | null; // site audit readiness the run was scored with (null = none)
 };
 
 export async function aggregates(runIds: number[], f: Filters): Promise<Agg[]> {
@@ -157,13 +158,15 @@ export async function aggregates(runIds: number[], f: Filters): Promise<Agg[]> {
       count(own_position) filter (where ok)::int as pos_n,
       coalesce(sum(sentiment) filter (where ok), 0)::float as sent_sum,
       count(sentiment) filter (where ok)::int as sent_n,
-      coalesce(sum(case risk_level when 'risk' then 2 when 'caution' then 1 else 0 end) filter (where ok), 0)::float as risk_sum
+      coalesce(sum(case risk_level when 'risk' then 2 when 'caution' then 1 else 0 end) filter (where ok), 0)::float as risk_sum,
+      (select m.readiness::float from run_metrics m where m.run_id = base.run_id and m.engine_code = 'all') as readiness
     from base group by run_id, engine_code, product`;
   return rows as unknown as Agg[];
 }
 
 export const WEIGHTS = { visibility: 30, citation: 20, competitive: 20, perception: 10 } as const;
 export type Part = keyof typeof WEIGHTS;
+export const READINESS_WEIGHT = 20;
 
 export type Metrics = {
   n: number;
@@ -183,6 +186,8 @@ export type Metrics = {
   citation: number;
   competitive: number;
   perception: number;
+  /** Site audit readiness (0–100) when every pooled run was scored with one; else null (80-point rescale). */
+  readiness: number | null;
   geo_score: number;
 };
 
@@ -190,7 +195,9 @@ export type Metrics = {
 export function score(cells: Agg[]): Metrics | null {
   const s = { n: 0, failed: 0, wsum: 0, wmention: 0, cited: 0, own_w: 0, all_w: 0, pos_sum: 0, pos_n: 0, sent_sum: 0, sent_n: 0, risk_sum: 0 };
   const engines = new Set<string>(), withMention = new Set<string>();
+  const runReadiness = new Map<number, number | null>();
   for (const c of cells) {
+    runReadiness.set(c.run_id, c.readiness === null || c.readiness === undefined ? null : Number(c.readiness));
     for (const k of Object.keys(s) as (keyof typeof s)[]) s[k] += Number(c[k]);
     if (c.n > 0) engines.add(c.engine_code);
     if (c.mentioned > 0) withMention.add(c.engine_code);
@@ -209,8 +216,9 @@ export function score(cells: Agg[]): Metrics | null {
   const competitive = 100 * (0.6 * sov + 0.4 * rank);
   const perception = 100 * (0.7 * (((sentiment ?? 0) + 1) / 2) + 0.3 * (1 - Math.min(1, risk)));
   const parts = { visibility, citation, competitive, perception };
-  const total = Object.values(WEIGHTS).reduce((a, b) => a + b, 0);
-  const geo = (Object.keys(WEIGHTS) as Part[]).reduce((a, k) => a + parts[k] * WEIGHTS[k], 0) / total;
+  const rs = [...runReadiness.values()];
+  const readiness = rs.length && rs.every((r) => r !== null) ? (rs as number[]).reduce((a, b) => a + b, 0) / rs.length : null;
+  const geo = geoScore(parts, readiness);
   return {
     n: s.n,
     failed: s.failed,
@@ -226,8 +234,16 @@ export function score(cells: Agg[]): Metrics | null {
     engines_with: withMention.size,
     engine_coverage: coverage,
     ...parts,
+    readiness,
     geo_score: geo,
   };
+}
+
+/** GEO Score from the parts; same rule as score.py's geo_score(). */
+export function geoScore(parts: Record<Part, number>, readiness: number | null): number {
+  const total = (Object.keys(WEIGHTS) as Part[]).reduce((a, k) => a + parts[k] * WEIGHTS[k], 0);
+  const w = Object.values(WEIGHTS).reduce((a, b) => a + b, 0);
+  return readiness === null ? total / w : (total + READINESS_WEIGHT * readiness) / (w + READINESS_WEIGHT);
 }
 
 /** FR-SCR-06: low confidence when the sample is small or many calls failed. */
