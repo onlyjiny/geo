@@ -72,6 +72,19 @@ SCHEMA = {
             "type": "string",
             "enum": ["positive", "neutral", "negative", "not_mentioned"],
         },
+        "brand_sentiments": {
+            "type": "array",
+            "description": "How the answer portrays each mentioned tracked brand (FR-CMP-03)",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "brand": {"type": "string"},
+                    "sentiment": {"type": "string", "enum": ["positive", "neutral", "negative"]},
+                },
+                "required": ["brand", "sentiment"],
+                "additionalProperties": False,
+            },
+        },
         "risk_level": {"type": "string", "enum": ["none", "caution", "risk"]},
         "risk_codes": {
             "type": "array",
@@ -79,7 +92,7 @@ SCHEMA = {
         },
         "risk_evidence": {"type": "string", "description": "Quoted sentence, or empty"},
     },
-    "required": ["brands_in_order", "own_sentiment", "risk_level", "risk_codes", "risk_evidence"],
+    "required": ["brands_in_order", "own_sentiment", "brand_sentiments", "risk_level", "risk_codes", "risk_evidence"],
     "additionalProperties": False,
 }
 
@@ -89,7 +102,7 @@ Tracked brands (use exactly these names; the forms in brackets also count as tha
 
 Tasks:
 1. brands_in_order: tracked brands the answer mentions (aliases count, e.g. 한투/뱅키스 = 한국투자증권), in order of first mention.
-2. own_sentiment: how the answer portrays {own}.
+2. own_sentiment: how the answer portrays {own}. brand_sentiments: the same judgement for every tracked brand in brands_in_order ({own} included), so brands can be compared.
 3. Regulatory-risk wording about {own} or its products ({products}) only (do not judge whether numbers are true):
    risk — R1 principal/return guaranteed for an investment product, R2 definitive future-return claims, R3 past performance presented as future, R4 investment product described like a protected deposit.
    caution — C1 high-risk product recommended with no mention of loss, C2 unsupported superlatives ("가장 안전한"), C3 high-risk product pushed to anyone regardless of profile.
@@ -118,14 +131,19 @@ def llm_analyze(text: str, brands: list[dict], base: Analysis) -> Analysis:
         return base
     data = json.loads(next(b.text for b in resp.content if b.type == "text"))
     by_name = {b["name"]: b for b in brands}
+    score = {"positive": 1.0, "neutral": 0.0, "negative": -1.0}
+    brand_sent = {x["brand"]: score.get(x["sentiment"]) for x in data.get("brand_sentiments") or []}
     ordered = []
     for n in data["brands_in_order"]:
         b = by_name.get(n)
         if b and all(o["brand_id"] != b["id"] for o in ordered):
-            ordered.append({"brand_id": b["id"], "name": b["name"], "position": len(ordered) + 1})
+            o = {"brand_id": b["id"], "name": b["name"], "position": len(ordered) + 1}
+            if brand_sent.get(n) is not None:
+                o["sentiment"] = brand_sent[n]
+            ordered.append(o)
     own_b = by_name[own]
     own_entry = next((o for o in ordered if o["brand_id"] == own_b["id"]), None)
-    sentiment = {"positive": 1.0, "neutral": 0.0, "negative": -1.0}.get(data["own_sentiment"])
+    sentiment = score.get(data["own_sentiment"])
     return Analysis(
         own_mentioned=bool(own_entry),
         own_position=own_entry["position"] if own_entry else None,
