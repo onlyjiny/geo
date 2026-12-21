@@ -5,6 +5,7 @@ import { competitionCells, movers, shares, total, type Share } from "@/lib/compe
 import { sql } from "@/lib/db";
 import { num, pct } from "@/lib/format";
 import { describe, filterOptions, filterQS, ids, parseFilters, PERIODS, runWindow, where } from "@/lib/metrics";
+import { BRAND_INTENT, BRAND_SQL } from "@/lib/taxonomy";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -41,7 +42,7 @@ export default async function Competition({ searchParams }: { searchParams: SP }
           <h1>경쟁 분석</h1>
           <div className="sub">
             {win.current.length ? win.label : "선택한 기간에 공식 수집 결과가 없습니다."}
-            {scope && ` · ${scope}`} · 브랜드나 히트맵 칸을 누르면 언급된 프롬프트를 봅니다
+            {scope && ` · ${scope}`} · ‘{BRAND_INTENT}’ 제외 · 브랜드나 히트맵 칸을 누르면 언급된 프롬프트를 봅니다
           </div>
         </div>
       </div>
@@ -118,7 +119,7 @@ export default async function Competition({ searchParams }: { searchParams: SP }
           select min((b->>'position')::int) as pos from jsonb_array_elements(a.brands) b
           where (b->>'brand_id')::int = ${selected.brand_id}
         ) m on true
-        where r.run_id = any(${runIds}) and r.status = 'ok' ${where(f)}
+        where r.run_id = any(${runIds}) and r.status = 'ok' and not ${s.unsafe(BRAND_SQL)} ${where(f)}
         group by p.id, p.text, p.product_group, p.intent
         having count(*) filter (where m.pos is not null) > 0
         order by count(*) filter (where m.pos is not null)::float / count(*) desc, avg(m.pos), p.id`

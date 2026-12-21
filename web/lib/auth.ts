@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { sql } from "./db";
+import { TAXONOMY_MIGRATION } from "./taxonomy";
 import { can, type Perm, type Role } from "./roles";
 
 const scrypt = promisify(_scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
@@ -132,6 +133,7 @@ export function ensureAuth(): Promise<void> {
         );
         create index if not exists sessions_user_idx on sessions (user_id);`);
       await db.unsafe(LATER_TABLES);
+      await db.unsafe(TAXONOMY_MIGRATION); // prompt classes v0.11 (only touches old values)
       const [{ n }] = await db`select count(*)::int as n from users`;
       if (n === 0) {
         const hash = await hashPassword(DEFAULT_ADMIN.password);

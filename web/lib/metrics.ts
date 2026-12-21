@@ -3,6 +3,7 @@
 // equal the stored run_metrics of the latest official run.
 import { connection } from "next/server";
 import { sql } from "./db";
+import { BRAND_SQL } from "./taxonomy";
 
 export const PROJECT_ID = 1;
 
@@ -122,6 +123,13 @@ export type Agg = {
   sent_sum: number;
   sent_n: number;
   risk_sum: number;
+  n_all: number; // answers including brand questions (perception)
+  bq_n: number; // brand questions only
+  bq_mentioned: number;
+  bq_cited: number;
+  bq_sent_sum: number;
+  bq_sent_n: number;
+  bq_risk_sum: number;
   readiness: number | null; // site audit readiness the run was scored with (null = none)
 };
 
@@ -133,7 +141,7 @@ export async function aggregates(runIds: number[], f: Filters): Promise<Agg[]> {
       select r.run_id, r.engine_code, p.product_group as product, p.importance::float as imp,
              (r.status = 'ok' and a.response_id is not null) as ok, r.status = 'error' as failed,
              a.own_mentioned, a.own_cited, a.own_position, a.sentiment::float as sentiment, a.risk_level,
-             w.own_w, w.all_w
+             w.own_w, w.all_w, coalesce(${sql().unsafe(BRAND_SQL)}, false) as bq
       from responses r
       join prompts p on p.id = r.prompt_id
       join engines e on e.code = r.engine_code
@@ -146,19 +154,27 @@ export async function aggregates(runIds: number[], f: Filters): Promise<Agg[]> {
       where r.run_id = any(${runIds}) ${where(f)}
     )
     select run_id, engine_code, product,
-      count(*) filter (where ok)::int as n,
+      count(*) filter (where ok and not bq)::int as n,
       count(*) filter (where failed)::int as failed,
-      coalesce(sum(imp) filter (where ok), 0)::float as wsum,
-      coalesce(sum(imp) filter (where ok and own_mentioned), 0)::float as wmention,
-      count(*) filter (where ok and own_mentioned)::int as mentioned,
-      count(*) filter (where ok and own_cited)::int as cited,
-      coalesce(sum(own_w) filter (where ok), 0)::float as own_w,
-      coalesce(sum(all_w) filter (where ok), 0)::float as all_w,
-      coalesce(sum(own_position) filter (where ok), 0)::float as pos_sum,
-      count(own_position) filter (where ok)::int as pos_n,
+      coalesce(sum(imp) filter (where ok and not bq), 0)::float as wsum,
+      coalesce(sum(imp) filter (where ok and not bq and own_mentioned), 0)::float as wmention,
+      count(*) filter (where ok and not bq and own_mentioned)::int as mentioned,
+      count(*) filter (where ok and not bq and own_cited)::int as cited,
+      coalesce(sum(own_w) filter (where ok and not bq), 0)::float as own_w,
+      coalesce(sum(all_w) filter (where ok and not bq), 0)::float as all_w,
+      coalesce(sum(own_position) filter (where ok and not bq), 0)::float as pos_sum,
+      count(own_position) filter (where ok and not bq)::int as pos_n,
+      -- perception uses every answer, brand questions included
       coalesce(sum(sentiment) filter (where ok), 0)::float as sent_sum,
       count(sentiment) filter (where ok)::int as sent_n,
       coalesce(sum(case risk_level when 'risk' then 2 when 'caution' then 1 else 0 end) filter (where ok), 0)::float as risk_sum,
+      count(*) filter (where ok)::int as n_all,
+      count(*) filter (where ok and bq)::int as bq_n,
+      count(*) filter (where ok and bq and own_mentioned)::int as bq_mentioned,
+      count(*) filter (where ok and bq and own_cited)::int as bq_cited,
+      coalesce(sum(sentiment) filter (where ok and bq), 0)::float as bq_sent_sum,
+      count(sentiment) filter (where ok and bq)::int as bq_sent_n,
+      coalesce(sum(case risk_level when 'risk' then 2 when 'caution' then 1 else 0 end) filter (where ok and bq), 0)::float as bq_risk_sum,
       (select m.readiness::float from run_metrics m where m.run_id = base.run_id and m.engine_code = 'all') as readiness
     from base group by run_id, engine_code, product`;
   return rows as unknown as Agg[];
@@ -189,26 +205,31 @@ export type Metrics = {
   /** Site audit readiness (0–100) when every pooled run was scored with one; else null (80-point rescale). */
   readiness: number | null;
   geo_score: number;
+  /** Brand questions, shown apart (they only feed perception). Null when there are none. */
+  brand: { n: number; mention_rate: number; citation_rate: number; sentiment: number | null; risk_rate: number } | null;
 };
 
 /** Pool cells and score them (same formulas as score.py). Null when there is no answer. */
 export function score(cells: Agg[]): Metrics | null {
-  const s = { n: 0, failed: 0, wsum: 0, wmention: 0, cited: 0, own_w: 0, all_w: 0, pos_sum: 0, pos_n: 0, sent_sum: 0, sent_n: 0, risk_sum: 0 };
+  const s = {
+    n: 0, failed: 0, wsum: 0, wmention: 0, cited: 0, own_w: 0, all_w: 0, pos_sum: 0, pos_n: 0, sent_sum: 0, sent_n: 0, risk_sum: 0,
+    n_all: 0, bq_n: 0, bq_mentioned: 0, bq_cited: 0, bq_sent_sum: 0, bq_sent_n: 0, bq_risk_sum: 0,
+  };
   const engines = new Set<string>(), withMention = new Set<string>();
   const runReadiness = new Map<number, number | null>();
   for (const c of cells) {
     runReadiness.set(c.run_id, c.readiness === null || c.readiness === undefined ? null : Number(c.readiness));
     for (const k of Object.keys(s) as (keyof typeof s)[]) s[k] += Number(c[k]);
-    if (c.n > 0) engines.add(c.engine_code);
+    if (c.n_all > 0) engines.add(c.engine_code);
     if (c.mentioned > 0) withMention.add(c.engine_code);
   }
-  if (s.n === 0) return null;
+  if (s.n_all === 0) return null;
   const mention = s.wmention / (s.wsum || 1);
-  const cited = s.cited / s.n;
+  const cited = s.cited / (s.n || 1);
   const sov = s.all_w ? s.own_w / s.all_w : 0;
   const avgPos = s.pos_n ? s.pos_sum / s.pos_n : null;
   const sentiment = s.sent_n ? s.sent_sum / s.sent_n : null;
-  const risk = s.risk_sum / s.n;
+  const risk = s.risk_sum / s.n_all;
   const coverage = engines.size ? withMention.size / engines.size : 0;
   const rank = avgPos ? Math.max(0, 1 - (avgPos - 1) / 5) : 0;
   const visibility = 100 * (0.8 * mention + 0.2 * coverage);
@@ -222,7 +243,7 @@ export function score(cells: Agg[]): Metrics | null {
   return {
     n: s.n,
     failed: s.failed,
-    failRate: s.failed / (s.n + s.failed),
+    failRate: s.failed / (s.n_all + s.failed),
     mention_rate: mention,
     citation_rate: cited,
     sov,
@@ -236,6 +257,15 @@ export function score(cells: Agg[]): Metrics | null {
     ...parts,
     readiness,
     geo_score: geo,
+    brand: s.bq_n
+      ? {
+          n: s.bq_n,
+          mention_rate: s.bq_mentioned / s.bq_n,
+          citation_rate: s.bq_cited / s.bq_n,
+          sentiment: s.bq_sent_n ? s.bq_sent_sum / s.bq_sent_n : null,
+          risk_rate: s.bq_risk_sum / s.bq_n,
+        }
+      : null,
   };
 }
 
@@ -267,7 +297,7 @@ export function scoreBy(cells: Agg[], key: "engine_code" | "product") {
   return new Map([...groups].map(([k, g]) => [k, score(g)]));
 }
 
-/** Brand share of voice over the given runs and filters. */
+/** Brand share of voice over the given runs and filters (brand questions excluded). */
 export async function brandShare(runIds: number[], f: Filters, answers: number) {
   if (runIds.length === 0) return [];
   const rows = await sql()`
@@ -279,7 +309,7 @@ export async function brandShare(runIds: number[], f: Filters, answers: number) 
     join analyses a on a.response_id = r.id
     cross join lateral jsonb_array_elements(a.brands) x
     join brands b on b.id = (x->>'brand_id')::int
-    where r.run_id = any(${runIds}) and r.status = 'ok' ${where(f)}
+    where r.run_id = any(${runIds}) and r.status = 'ok' and not ${sql().unsafe(BRAND_SQL)} ${where(f)}
     group by b.id, b.name, b.is_own`;
   const total = rows.reduce((a, r) => a + Number(r.w), 0) || 1;
   return rows

@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { sql } from "@/lib/db";
+import { BRAND_INTENT, DEFAULT_GROUP, DEFAULT_INTENT, GROUP_VALUES, INTENT_VALUES, INTENTS, PRODUCT_GROUPS } from "@/lib/taxonomy";
 
 type P = { id?: number; text?: string; product_group?: string; intent?: string; importance?: number; set_type?: string; active?: boolean };
 
 /** Add / edit form for one prompt. `action` is a server action (createPrompt or updatePrompt). */
-export async function PromptForm({ action, prompt = {}, cancelHref }: { action: (f: FormData) => Promise<void>; prompt?: P; cancelHref: string }) {
-  const groups = await sql()`select distinct product_group from prompts where deleted_at is null order by 1`;
-  const intents = await sql()`select distinct intent from prompts where deleted_at is null order by 1`;
+export function PromptForm({ action, prompt = {}, cancelHref }: { action: (f: FormData) => Promise<void>; prompt?: P; cancelHref: string }) {
+  const group = prompt.product_group ?? DEFAULT_GROUP;
+  const intent = prompt.intent ?? DEFAULT_INTENT;
   return (
     <form action={action} className="card stack" style={{ maxWidth: 860 }}>
       {prompt.id && <input type="hidden" name="id" value={prompt.id} />}
@@ -17,13 +17,18 @@ export async function PromptForm({ action, prompt = {}, cancelHref }: { action: 
       <div className="form-grid">
         <label className="field">
           <span>상품군</span>
-          <input type="text" name="product_group" list="groups" defaultValue={prompt.product_group} placeholder="예: 해외주식" />
-          <datalist id="groups">{groups.map((g) => <option key={g.product_group} value={g.product_group} />)}</datalist>
+          <select name="product_group" defaultValue={group}>
+            {!GROUP_VALUES.includes(group) && <option value={group}>{group} (이전 분류)</option>}
+            {PRODUCT_GROUPS.map((g) => <option key={g.value} value={g.value}>{g.value} — {g.hint}</option>)}
+          </select>
         </label>
         <label className="field">
           <span>질문 유형</span>
-          <input type="text" name="intent" list="intents" defaultValue={prompt.intent} placeholder="예: 비교·추천" />
-          <datalist id="intents">{intents.map((g) => <option key={g.intent} value={g.intent} />)}</datalist>
+          <select name="intent" defaultValue={intent}>
+            {!INTENT_VALUES.includes(intent) && <option value={intent}>{intent} (이전 분류)</option>}
+            {INTENTS.map((g) => <option key={g.value} value={g.value}>{g.value}</option>)}
+          </select>
+          <small className="muted">자사 이름(별칭 포함)이 들어간 문장은 저장할 때 자동으로 &lsquo;{BRAND_INTENT}&rsquo;가 됩니다. 이 유형은 GEO 점수의 인식 영역에만 반영됩니다.</small>
         </label>
         <label className="field">
           <span>중요도 (0.1–3, 점수 가중치)</span>

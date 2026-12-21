@@ -1,7 +1,7 @@
 import argparse
 import logging
 
-from . import config, db, runner, schedule, settings, site_audit
+from . import config, db, runner, schedule, score, settings, site_audit
 
 
 def main() -> None:
@@ -11,6 +11,7 @@ def main() -> None:
     i = sub.add_parser("init-db", help="create tables and load demo seed data")
     i.add_argument("--no-seed", action="store_true")
     sub.add_parser("sync-engines", help="enable engines that have credentials")
+    sub.add_parser("rescore", help="recompute the stored metrics of every finished run with the current rules")
     sub.add_parser("tick", help="start the schedules that are due (run hourly by GitHub Actions)")
     r = sub.add_parser("run", help="process a queued run, or create and process one")
     r.add_argument("--run-id", type=int, help="process this queued run (created by the web app)")
@@ -33,7 +34,14 @@ def main() -> None:
     if args.cmd == "init-db":
         with db.conn() as c:
             print("enabled engines:", runner.sync_engines(c) or "none (set API keys or MOCK_MODE=1)")
+            # v0.11: brand questions count only for perception; rescore stored history once.
+            if not c.execute("select 1 from schema_migrations where name = 'brand_questions_v0_11'").fetchone():
+                print("rescored runs:", score.rescore_all(c))
+                c.execute("insert into schema_migrations (name) values ('brand_questions_v0_11')")
         print("database ready")
+    elif args.cmd == "rescore":
+        with db.conn() as c:
+            print("rescored runs:", score.rescore_all(c))
     elif args.cmd == "sync-engines":
         with db.conn() as c:
             print(runner.sync_engines(c))

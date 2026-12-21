@@ -20,8 +20,8 @@ create table if not exists prompts (
   id             serial primary key,
   project_id     int not null references projects(id) on delete cascade,
   text           text not null,
-  product_group  text not null default '기타',
-  intent         text not null default '정보',
+  product_group  text not null default '상품 무관',
+  intent         text not null default '증권사·상품 비교',
   importance     numeric not null default 1,      -- FR-PRM-23 weight
   set_type       text not null default 'core' check (set_type in ('core','explore')),
   active         boolean not null default true,
@@ -298,3 +298,9 @@ create table if not exists audit_issues (
 -- GEO Score with readiness: the latest finished audit when the run was scored (null = 80-point rescale).
 alter table run_metrics add column if not exists readiness numeric;
 alter table run_metrics add column if not exists readiness_audit_id int;
+
+-- One-time data changes run by the worker (geo_worker/cli.py, init-db).
+create table if not exists schema_migrations (
+  name        text primary key,
+  applied_at  timestamptz not null default now()
+);

@@ -2,6 +2,7 @@
 // product × brand heatmap, and the main changes against the previous period.
 import { sql } from "./db";
 import { type Filters, PROJECT_ID, where } from "./metrics";
+import { BRAND_SQL } from "./taxonomy";
 
 export type BrandRow = {
   brand_id: number;
@@ -44,7 +45,8 @@ export async function competitionCells(runIds: number[], f: Filters) {
     join prompts p on p.id = r.prompt_id
     join engines e on e.code = r.engine_code
     join analyses a on a.response_id = r.id`;
-  const cond = s`where r.run_id = any(${runIds}) and r.status = 'ok' ${where(f)}`;
+  // Brand questions always name us first, so they are left out of every share (as in the GEO Score).
+  const cond = s`where r.run_id = any(${runIds}) and r.status = 'ok' and not ${s.unsafe(BRAND_SQL)} ${where(f)}`;
   const [mentions, cites, answers] = await Promise.all([
     s`
       select b.id as brand_id, p.product_group as product, r.engine_code,

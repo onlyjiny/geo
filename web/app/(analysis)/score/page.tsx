@@ -6,6 +6,7 @@ import {
   type Agg, aggregates, confidence, describe, filterOptions, ids, type Metrics, type Part, parseFilters,
   PERIODS, pick, READINESS_WEIGHT, runWindow, score, scoreBy, WEIGHTS,
 } from "@/lib/metrics";
+import { BRAND_INTENT } from "@/lib/taxonomy";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 const TOTAL = Object.values(WEIGHTS).reduce((a, b) => a + b, 0);
@@ -41,7 +42,7 @@ const INDICATORS: { label: string; get: (m: Metrics) => number | null; fmt: (v: 
   { label: "평균 언급 순위", get: (m) => m.avg_position, fmt: (v) => `${v.toFixed(1)}위`, unit: "위", invert: true },
   { label: "감성 (−1~1)", get: (m) => m.sentiment, fmt: (v) => v.toFixed(2), unit: "" },
   { label: "위험 지수", get: (m) => m.risk_rate, fmt: (v) => v.toFixed(3), unit: "", invert: true },
-  { label: "응답 수", get: (m) => m.n, fmt: (v) => v.toLocaleString(), unit: "건" },
+  { label: "응답 수 (브랜드 질문 제외)", get: (m) => m.n, fmt: (v) => v.toLocaleString(), unit: "건" },
 ];
 
 function Change({ d, digits = 1, unit = "", invert = false }: { d: number | null; digits?: number; unit?: string; invert?: boolean }) {
@@ -135,6 +136,10 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
 
           <div className="card">
             <h2>영역별 분해</h2>
+            <div className="sub" style={{ marginBottom: 8 }}>
+              가시성·인용·경쟁력은 자사 이름이 들어간 &lsquo;{BRAND_INTENT}&rsquo;를 빼고 계산합니다(응답 {m.n.toLocaleString()}건).
+              인식은 그 질문까지 포함한 전체 응답으로 계산합니다{m.brand ? `(${(m.n + m.brand.n).toLocaleString()}건)` : ""}.
+            </div>
             <table>
               <thead>
                 <tr>
@@ -199,6 +204,38 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
               </tbody>
             </table>
           </div>
+
+          {m.brand && (
+            <div className="card">
+              <h2>{BRAND_INTENT} 지표</h2>
+              <div className="sub" style={{ marginBottom: 8 }}>
+                자사 이름을 넣어 물으면 답변에 자사가 나오는 것이 당연하므로 노출·경쟁 점수에서는 뺍니다.
+                대신 그 답변이 자사를 정확하고 우호적으로 설명하는지, 공식 사이트를 출처로 쓰는지를 따로 봅니다.
+              </div>
+              <table>
+                <thead><tr><th>지표</th><th className="num">현재</th><th className="num">직전</th><th className="num">변화</th><th>의미</th></tr></thead>
+                <tbody>
+                  {([
+                    ["응답 수", m.brand.n, prev?.brand?.n ?? null, (v: number) => `${v.toLocaleString()}건`, 0, "", false, "질문 수 × 엔진 × 샘플"],
+                    ["자사 언급률", m.brand.mention_rate, prev?.brand?.mention_rate ?? null, (v: number) => pct(v, 1), 1, "%p", false, "100%가 아니면 엔진이 자사를 인식하지 못한 답변이 있음"],
+                    ["자사 도메인 인용률", m.brand.citation_rate, prev?.brand?.citation_rate ?? null, (v: number) => pct(v, 1), 1, "%p", false, "자사에 대해 물었을 때 공식 사이트를 출처로 쓰는 비율"],
+                    ["평균 감성 (−1~1)", m.brand.sentiment, prev?.brand?.sentiment ?? null, (v: number) => num(v, 2), 2, "", false, "인식 점수에 포함"],
+                    ["위험 표현 지수", m.brand.risk_rate, prev?.brand?.risk_rate ?? null, (v: number) => num(v, 3), 3, "", true, "위험 2·주의 1 가중 평균, 인식 점수에 포함"],
+                  ] as const).map(([label, a, b, fmt, digits, unit, invert, help]) => (
+                    <tr key={label}>
+                      <td>{label}</td>
+                      <td className="num">{a === null ? "–" : fmt(a)}</td>
+                      <td className="num">{b === null ? "–" : fmt(b)}</td>
+                      <td className="num">
+                        <Change d={a !== null && b !== null ? (unit === "%p" ? (a - b) * 100 : a - b) : null} digits={digits} unit={unit} invert={invert} />
+                      </td>
+                      <td className="sub">{help}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           <div className="grid g2">
             <div className="card">
