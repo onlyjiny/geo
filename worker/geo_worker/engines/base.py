@@ -14,6 +14,10 @@ class FinalError(RuntimeError):
     """A failure that trying again will not fix (bad key, no credit, canceled, already charged)."""
 
 
+class NoAnswerShown(RuntimeError):
+    """No answer, maybe only because the screen shows none for this question: says nothing about the engine."""
+
+
 class AccountError(FinalError):
     """The provider refuses the whole account (bad key, no credit): every other call would fail too."""
 

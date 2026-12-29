@@ -8,7 +8,7 @@ web/lib/engines.ts keeps the same catalog (providers, screens, prices) for the s
 """
 from .. import config
 from . import api_engines, dataforseo, honeyb, mock, scraperapi
-from .base import AccountError, FinalError, searched
+from .base import AccountError, FinalError, NoAnswerShown, searched
 
 API_COLLECTORS = {
     "chatgpt_api": api_engines.openai_api,

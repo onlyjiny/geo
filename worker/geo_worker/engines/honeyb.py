@@ -15,7 +15,7 @@ from threading import Event, Lock
 import httpx
 
 from .. import config
-from .base import AccountError, EngineResult, FinalError, cite, dedupe
+from .base import AccountError, EngineResult, FinalError, NoAnswerShown, cite, dedupe
 
 BASE = "https://app.honeyb.ai/api/platform/v1"
 ENGINES = {  # adapter -> Honeyb engine slug
@@ -148,12 +148,19 @@ def _pages(clock: _Clock, task: str) -> tuple[list[dict], dict[str, list[dict]]]
             return results, cites
 
 
+def _missing(adapter: str, msg: str) -> Exception:
+    # A task does not say whether the read failed or Naver simply showed no briefing for the query.
+    if adapter == "naver_briefing_web":
+        return NoAnswerShown(msg + " · AI 브리핑이 뜨지 않는 질문일 수 있음")
+    return RuntimeError(msg)
+
+
 def _read(adapters: list[str], task: dict, clock: _Clock) -> dict[str, EngineResult | Exception]:
     """The answers of a finished task, by adapter."""
     tid = task["id"]
     if task["status"] == "failed":  # nothing is charged
-        e = RuntimeError(f"Honeyb 작업 실패: {task.get('error')} ({tid})")
-        return {a: e for a in adapters}
+        msg = f"Honeyb 작업 실패: {task.get('error')} ({tid})"
+        return {a: _missing(a, msg) for a in adapters}
     results, cites = _pages(clock, tid)
     rows = {r.get("engine"): r for r in results if (r.get("answer") or "").strip()}
     got = [a for a in adapters if ENGINES[a] in rows]
@@ -164,9 +171,7 @@ def _read(adapters: list[str], task: dict, clock: _Clock) -> dict[str, EngineRes
     out: dict[str, EngineResult | Exception] = {}
     for a in adapters:
         if a not in got:
-            # A task does not say whether the read failed or Naver simply showed no briefing for the query.
-            hint = ", AI 브리핑이 뜨지 않는 질문일 수 있음" if a == "naver_briefing_web" else ""
-            out[a] = RuntimeError(f"Honeyb가 답변을 가져오지 못했습니다 (작업 {tid}{hint})")
+            out[a] = _missing(a, f"Honeyb가 답변을 가져오지 못했습니다 (작업 {tid})")
             continue
         r = rows[ENGINES[a]]
         refs = sorted(cites.get(r["id"], []), key=lambda c: c.get("position") or 10**6)

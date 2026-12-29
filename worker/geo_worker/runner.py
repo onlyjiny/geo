@@ -3,7 +3,7 @@ import logging
 import time
 import traceback
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from threading import Event
+from threading import Event, Lock
 
 from psycopg.types.json import Jsonb
 
@@ -13,6 +13,7 @@ from .db import audit, conn
 
 log = logging.getLogger("geo_worker")
 ACTIVE = ("queued", "running", "cancel_requested")
+SKIP_AFTER = 3  # questions in a row an engine may fail (retries included) before the run goes on without it
 MAX_MINUTES = 320  # stop asking slow web screens in time to score, before GitHub ends the job (350)
 
 
@@ -71,14 +72,38 @@ def _analyze(res, brands: list[dict]):
     return res, analyzer.analyze(res.text, res.citations, brands)
 
 
-def _work_many(group: list[dict], text: str, brands: list[dict], stop: Event, refused: dict) -> dict:
+class _Health:
+    """What the threads of one run learned: accounts that were refused, engines that keep failing."""
+
+    def __init__(self):
+        self.refused: dict[str, Exception] = {}  # provider -> why it turned the account down
+        self.skipped: dict[str, Exception] = {}  # engine code -> why it is no longer asked
+        self._fails: dict[str, int] = {}
+        self._lock = Lock()
+
+    def note(self, provider: str, code: str, res) -> None:
+        with self._lock:
+            if isinstance(res, engines.AccountError):
+                self.refused.setdefault(provider, res)
+            elif not isinstance(res, Exception):
+                self._fails[code] = 0
+            elif not isinstance(res, engines.NoAnswerShown):
+                self._fails[code] = n = self._fails.get(code, 0) + 1
+                if n >= SKIP_AFTER and code not in self.skipped:
+                    log.warning("%s failed %d questions in a row; skipped for the rest of this run", code, n)
+                    self.skipped[code] = engines.FinalError(f"연속 {SKIP_AFTER}회 실패해 이번 수집에서 건너뜀 · 마지막 오류: {res}")
+
+
+def _work_many(group: list[dict], text: str, brands: list[dict], stop: Event, health: _Health) -> dict:
     """Ask one prompt on several engines of one provider; engines that failed are asked again.
     Returns engine code -> EngineResult or the exception it ended with."""
     provider = engines.provider_of(group[0])
-    if provider in refused:  # the account was turned down before: do not ask again
-        return {g["code"]: refused[provider] for g in group}
-    out: dict = {}
-    left = group
+    if provider in health.refused:  # the account was turned down before: do not ask again
+        return {g["code"]: health.refused[provider] for g in group}
+    out: dict = {g["code"]: health.skipped[g["code"]] for g in group if g["code"] in health.skipped}
+    left = asked = [g for g in group if g["code"] not in out]
+    if not asked:
+        return out
     for attempt in range(max(0, config.RETRIES) + 1):
         if attempt and stop.wait(min(60, 5 * 3 ** (attempt - 1))):
             break
@@ -90,9 +115,12 @@ def _work_many(group: list[dict], text: str, brands: list[dict], stop: Event, re
                 if isinstance(out[g["code"]], Exception) and not isinstance(out[g["code"]], engines.FinalError)]
         if not left:
             break
-    for e in out.values():
-        if isinstance(e, engines.AccountError):
-            refused.setdefault(provider, e)
+        left = [g for g in left if g["code"] not in health.skipped]  # another question settled it meanwhile
+        if not left:
+            break
+    if not stop.is_set():
+        for g in asked:
+            health.note(provider, g["code"], out[g["code"]])
     return out
 
 
@@ -183,7 +211,7 @@ def _process(c, run: dict, enabled: list[str]) -> None:
 
     canceled = False
     stop = Event()
-    refused: dict = {}  # provider -> why it turned the account down
+    health = _Health()
     end = time.monotonic() + MAX_MINUTES * 60
     # Providers that ask one prompt on many engines mostly make us wait, so they get their own
     # threads (3: the most tasks a Honeyb account on starter credit may have open).
@@ -197,7 +225,7 @@ def _process(c, run: dict, enabled: list[str]) -> None:
                 singles[pool.submit(_work, eng[code], p, s, brands)] = (code, p, s)
         for (s, _), (p, rows) in sorted(asks.items(), key=lambda x: x[0]):  # all first samples, then the second...
             for group in engines.groups(rows):
-                many[many_pool.submit(_work_many, group, p["text"], brands, stop, refused)] = (p, s)
+                many[many_pool.submit(_work_many, group, p["text"], brands, stop, health)] = (p, s)
 
         while singles or many:
             finished, _ = wait([*singles, *many], timeout=10, return_when=FIRST_COMPLETED)
@@ -227,7 +255,7 @@ def _process(c, run: dict, enabled: list[str]) -> None:
 
     score.compute(c, run_id)
     final = "canceled" if canceled else ("failed" if done == 0 else "done")
-    why = "; ".join(str(e) for e in refused.values()) or None
+    why = "; ".join(str(e) for e in health.refused.values()) or None
     c.execute("update runs set status=%s, error=%s, finished_at=now() where id=%s", (final, why, run_id))
     audit(c, "worker", f"run.{final}", {"run_id": run_id, "done": done, "failed": failed, "cost_usd": round(cost, 4)})
     log.info("run #%s %s: ok=%d failed=%d cost=$%.4f", run_id, final, done, failed, cost)
