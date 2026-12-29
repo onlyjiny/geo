@@ -71,9 +71,12 @@ def _analyze(res, brands: list[dict]):
     return res, analyzer.analyze(res.text, res.citations, brands)
 
 
-def _work_many(group: list[dict], text: str, brands: list[dict], stop: Event) -> dict:
+def _work_many(group: list[dict], text: str, brands: list[dict], stop: Event, refused: dict) -> dict:
     """Ask one prompt on several engines of one provider; engines that failed are asked again.
     Returns engine code -> EngineResult or the exception it ended with."""
+    provider = engines.provider_of(group[0])
+    if provider in refused:  # the account was turned down before: do not ask again
+        return {g["code"]: refused[provider] for g in group}
     out: dict = {}
     left = group
     for attempt in range(max(0, config.RETRIES) + 1):
@@ -87,6 +90,9 @@ def _work_many(group: list[dict], text: str, brands: list[dict], stop: Event) ->
                 if isinstance(out[g["code"]], Exception) and not isinstance(out[g["code"]], engines.FinalError)]
         if not left:
             break
+    for e in out.values():
+        if isinstance(e, engines.AccountError):
+            refused.setdefault(provider, e)
     return out
 
 
@@ -177,6 +183,7 @@ def _process(c, run: dict, enabled: list[str]) -> None:
 
     canceled = False
     stop = Event()
+    refused: dict = {}  # provider -> why it turned the account down
     end = time.monotonic() + MAX_MINUTES * 60
     # Providers that ask one prompt on many engines mostly make us wait, so they get their own
     # threads (3: the most tasks a Honeyb account on starter credit may have open).
@@ -190,7 +197,7 @@ def _process(c, run: dict, enabled: list[str]) -> None:
                 singles[pool.submit(_work, eng[code], p, s, brands)] = (code, p, s)
         for (s, _), (p, rows) in sorted(asks.items(), key=lambda x: x[0]):  # all first samples, then the second...
             for group in engines.groups(rows):
-                many[many_pool.submit(_work_many, group, p["text"], brands, stop)] = (p, s)
+                many[many_pool.submit(_work_many, group, p["text"], brands, stop, refused)] = (p, s)
 
         while singles or many:
             finished, _ = wait([*singles, *many], timeout=10, return_when=FIRST_COMPLETED)
@@ -220,6 +227,7 @@ def _process(c, run: dict, enabled: list[str]) -> None:
 
     score.compute(c, run_id)
     final = "canceled" if canceled else ("failed" if done == 0 else "done")
-    c.execute("update runs set status=%s, finished_at=now() where id=%s", (final, run_id))
+    why = "; ".join(str(e) for e in refused.values()) or None
+    c.execute("update runs set status=%s, error=%s, finished_at=now() where id=%s", (final, why, run_id))
     audit(c, "worker", f"run.{final}", {"run_id": run_id, "done": done, "failed": failed, "cost_usd": round(cost, 4)})
     log.info("run #%s %s: ok=%d failed=%d cost=$%.4f", run_id, final, done, failed, cost)

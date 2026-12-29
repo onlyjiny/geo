@@ -8,7 +8,7 @@ import { triggerMode } from "@/lib/runs";
 import { ProviderForm } from "@/components/ProviderForm";
 import { DEFAULT_PROVIDER, providerOf, PROVIDERS } from "@/lib/engines";
 import { canEncrypt, PLAIN_DEFS, SECRET_DEFS, views, type Def } from "@/lib/settings";
-import { clearSetting, savePlain, saveProvider, saveSecret } from "../actions";
+import { clearSetting, savePlain, saveProvider, saveSecret, testHoneyb } from "../actions";
 
 const TRIGGER = {
   github: "GitHub Actions에서 실행",
@@ -89,6 +89,9 @@ export default async function Keys({ searchParams }: { searchParams: Promise<{ m
                   <td>
                     <div>{d.label} {owner && using.has(owner.key) && <span className="badge blue">사용 중</span>}</div>
                     <div className="sub">{d.help}</div>
+                    {d.key === "HONEYB_API_KEY" && has(d.key) && (
+                      <form action={testHoneyb}><button className="btn" style={{ marginTop: 6, padding: "4px 10px", fontSize: 13 }}>키 확인</button></form>
+                    )}
                   </td>
                   <td>
                     {s.source === "saved" && !s.broken && (

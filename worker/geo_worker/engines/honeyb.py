@@ -15,7 +15,7 @@ from threading import Event, Lock
 import httpx
 
 from .. import config
-from .base import EngineResult, FinalError, cite, dedupe
+from .base import AccountError, EngineResult, FinalError, cite, dedupe
 
 BASE = "https://app.honeyb.ai/api/platform/v1"
 ENGINES = {  # adapter -> Honeyb engine slug
@@ -122,7 +122,9 @@ def _call(clock: _Clock, method: str, path: str, **kw) -> dict:
             if glitches > 4:
                 raise RuntimeError(msg)
             clock.sleep(after if "Retry-After" in r.headers else 5 * glitches, "서버 오류")
-        else:  # bad key, no credit, engine paused, invalid request: trying again will not help
+        elif r.status_code in (401, 402) or code == "starter_limit":  # bad key, no credit, trial used up
+            raise AccountError(msg)
+        else:  # engine paused, invalid request: trying again will not help
             raise FinalError(msg)
 
 

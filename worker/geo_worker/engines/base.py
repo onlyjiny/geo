@@ -14,6 +14,10 @@ class FinalError(RuntimeError):
     """A failure that trying again will not fix (bad key, no credit, canceled, already charged)."""
 
 
+class AccountError(FinalError):
+    """The provider refuses the whole account (bad key, no credit): every other call would fail too."""
+
+
 def domain_of(url: str) -> str:
     try:
         host = urlparse(url).hostname or ""
