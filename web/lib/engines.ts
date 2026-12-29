@@ -59,6 +59,7 @@ export type Provider = {
   cost: Record<string, number>;
   site: string;
   billing: string;
+  askMinutes?: number; // set when one question goes to all its engines at once: minutes per question, 3 at a time
   note: string;
 };
 
@@ -69,8 +70,8 @@ export const PROVIDERS: Provider[] = [
       chatgpt_web: 0.0011, gemini_web: 0.0011, perplexity_web: 0.0055, google_aimode_web: 0.0011, google_aio_web: 0.0025,
       copilot_web: 0.0011, naver_briefing_web: 0.0011, naver_aimode_web: 0.0011,
     },
-    billing: "선불, 최소 충전 $10",
-    note: "지원 엔진이 가장 많고 한국 기준으로 수집합니다. 질문을 묶어 보내므로 결과가 몇 분 뒤 한꺼번에 들어옵니다.",
+    billing: "선불, 최소 충전 $10", askMinutes: 5,
+    note: "지원 엔진이 가장 많고 한국 기준으로 수집합니다. 질문끼리 영향을 주지 않도록 하나씩, 호출 제한에 맞춰 간격을 두고 보내므로 전체 수집에 2~3시간쯤 걸립니다.",
   },
   {
     key: "dataforseo", name: "DataForSEO", keys: ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"], site: "https://dataforseo.com",

@@ -21,7 +21,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 350 # one question at a time takes 2-3 hours; GitHub's own limit is 360
     defaults:
       run:
         working-directory: worker

@@ -13,6 +13,7 @@ from .db import audit, conn
 
 log = logging.getLogger("geo_worker")
 ACTIVE = ("queued", "running", "cancel_requested")
+MAX_MINUTES = 320  # stop asking slow web screens in time to score, before GitHub ends the job (350)
 
 
 def sync_engines(c) -> list[str]:
@@ -30,7 +31,7 @@ def sync_engines(c) -> list[str]:
 def expire_stale(c) -> None:
     c.execute(
         """update runs set status = 'failed', error = 'timed out', finished_at = now()
-           where status in ('running','cancel_requested') and started_at < now() - interval '4 hours'"""
+           where status in ('running','cancel_requested') and started_at < now() - interval '6 hours'"""
     )
 
 
@@ -70,19 +71,20 @@ def _analyze(res, brands: list[dict]):
     return res, analyzer.analyze(res.text, res.citations, brands)
 
 
-def _work_batch(engine: dict, texts: list[str], brands: list[dict], stop: Event) -> dict:
-    """Collect one sample of every prompt at once; prompts that failed are asked again.
-    Returns prompt text -> EngineResult or the exception it ended with."""
+def _work_many(group: list[dict], text: str, brands: list[dict], stop: Event) -> dict:
+    """Ask one prompt on several engines of one provider; engines that failed are asked again.
+    Returns engine code -> EngineResult or the exception it ended with."""
     out: dict = {}
-    left = list(dict.fromkeys(texts))
+    left = group
     for attempt in range(max(0, config.RETRIES) + 1):
         if attempt and stop.wait(min(60, 5 * 3 ** (attempt - 1))):
             break
         try:
-            out.update(engines.collect_batch(engine, left, brands, stop))
+            out.update(engines.collect_many(left, text, brands, stop))
         except Exception as e:
-            out.update({t: e for t in left})
-        left = [t for t in left if isinstance(out[t], Exception) and not isinstance(out[t], engines.FinalError)]
+            out.update({g["code"]: e for g in left})
+        left = [g for g in left
+                if isinstance(out[g["code"]], Exception) and not isinstance(out[g["code"]], engines.FinalError)]
         if not left:
             break
     return out
@@ -175,33 +177,36 @@ def _process(c, run: dict, enabled: list[str]) -> None:
 
     canceled = False
     stop = Event()
-    # Batches mostly wait for the provider, so they get their own threads (3: the most tasks a
-    # Honeyb account on starter credit may have open).
-    with ThreadPoolExecutor(max_workers=config.CONCURRENCY) as pool, ThreadPoolExecutor(max_workers=3) as batch_pool:
-        singles, batches = {}, {}  # future -> what it collects
-        rounds: dict[tuple[str, int], list[dict]] = {}
+    end = time.monotonic() + MAX_MINUTES * 60
+    # Providers that ask one prompt on many engines mostly make us wait, so they get their own
+    # threads (3: the most tasks a Honeyb account on starter credit may have open).
+    with ThreadPoolExecutor(max_workers=config.CONCURRENCY) as pool, ThreadPoolExecutor(max_workers=3) as many_pool:
+        singles, many = {}, {}  # future -> what it collects
+        asks: dict[tuple[int, int], tuple[dict, list[dict]]] = {}  # (sample, prompt id) -> prompt, engines
         for code, p, s in items:
-            if engines.batched(eng[code]):
-                rounds.setdefault((code, s), []).append(p)
+            if engines.takes_many(eng[code]):
+                asks.setdefault((s, p["id"]), (p, []))[1].append(eng[code])
             else:
                 singles[pool.submit(_work, eng[code], p, s, brands)] = (code, p, s)
-        for (code, s), ps in rounds.items():
-            batches[batch_pool.submit(_work_batch, eng[code], [p["text"] for p in ps], brands, stop)] = (code, ps, s)
+        for (s, _), (p, rows) in sorted(asks.items(), key=lambda x: x[0]):  # all first samples, then the second...
+            for group in engines.groups(rows):
+                many[many_pool.submit(_work_many, group, p["text"], brands, stop)] = (p, s)
 
-        while singles or batches:
-            finished, _ = wait([*singles, *batches], timeout=10, return_when=FIRST_COMPLETED)
+        while singles or many:
+            finished, _ = wait([*singles, *many], timeout=10, return_when=FIRST_COMPLETED)
             for fut in finished:
-                if fut in batches:
-                    code, ps, s = batches.pop(fut)
-                    got = fut.result()
-                    for p in ps:
-                        res = got[p["text"]]
+                if fut in many:
+                    p, s = many.pop(fut)
+                    for code, res in fut.result().items():
                         if isinstance(res, Exception):
                             save(code, p, s, lambda e=res: _raise(e))
                         else:  # collected; analysis runs in the normal pool
                             singles[pool.submit(_analyze, res, brands)] = (code, p, s)
                 else:
                     save(*singles.pop(fut), fut.result)
+            if many and time.monotonic() > end and not stop.is_set():
+                log.warning("run #%s: time limit reached, the remaining web screens are given up", run_id)
+                stop.set()  # they end as failed right away; what was collected is still scored
             status = c.execute(
                 "update runs set done_count=%s, failed_count=%s, cost_usd=%s where id=%s returning status",
                 (done, failed, cost, run_id),
@@ -209,7 +214,7 @@ def _process(c, run: dict, enabled: list[str]) -> None:
             if status == "cancel_requested":
                 canceled = True
                 stop.set()
-                for f in [*singles, *batches]:
+                for f in [*singles, *many]:
                     f.cancel()
                 break
 

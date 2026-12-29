@@ -1,10 +1,12 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { sql } from "./db";
+import { routeOf } from "./engines";
 import { effective } from "./settings";
 
 export const ACTIVE = ["queued", "running", "cancel_requested"];
 const SECONDS_PER_CALL = 25; // rough average incl. web search
+const ASKS_AT_ONCE = 3; // questions a one-by-one provider works on together (worker runner.py)
 
 export type Scope = "core" | "explore" | "selected";
 
@@ -18,9 +20,16 @@ export async function estimate(scope: Scope, promptIds: number[] = []) {
       ? await db`select count(*)::int as prompts from prompts where id = any(${promptIds}) and deleted_at is null`
       : await db`select count(*)::int as prompts from prompts where set_type = ${scope} and active and deleted_at is null`;
   const CONCURRENCY = Number(s.CONCURRENCY) || 4;
-  const engines = await db`select code, label, samples, unit_cost_usd::float as unit from engines where enabled order by sort_order`;
+  const engines = await db`select code, label, adapter, provider, samples, unit_cost_usd::float as unit from engines where enabled order by sort_order`;
   const per = (e: (typeof engines)[number]) => prompts * (e.samples ?? SAMPLES); // engine samples override the default
   const calls = engines.reduce((n, e) => n + per(e), 0);
+  // Providers such as Honeyb ask one question on all their engines at once and run beside the other calls.
+  const asked = s.MOCK_MODE === "1" ? [] : engines.filter((e) => routeOf({ adapter: e.adapter, provider: e.provider }, s.WEB_PROVIDER)?.provider?.askMinutes);
+  const askMinutes = asked.reduce((most, e) => {
+    const each = routeOf({ adapter: e.adapter, provider: e.provider }, s.WEB_PROVIDER)!.provider!.askMinutes!;
+    return Math.max(most, (Math.ceil(per(e) / ASKS_AT_ONCE)) * each);
+  }, 0);
+  const others = calls - asked.reduce((n, e) => n + per(e), 0);
   const cost = s.MOCK_MODE === "1" ? 0 : engines.reduce((sum, e) => sum + e.unit * per(e), 0);
   const [{ used }] = await db`
     select coalesce(sum(cost_usd), 0)::float as used from runs
@@ -32,7 +41,7 @@ export async function estimate(scope: Scope, promptIds: number[] = []) {
     samples: SAMPLES,
     calls,
     costUsd: cost,
-    minutes: Math.ceil((calls * SECONDS_PER_CALL) / CONCURRENCY / 60),
+    minutes: Math.ceil(Math.max(askMinutes, (others * SECONDS_PER_CALL) / CONCURRENCY / 60)),
     monthUsedUsd: used,
     monthBudgetUsd: MONTHLY_BUDGET,
     mock: s.MOCK_MODE === "1",

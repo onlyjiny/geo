@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
   const run = await db.begin(async (tx) => {
     await tx`lock table runs in share row exclusive mode`;
     await tx`update runs set status = 'failed', error = 'timed out', finished_at = now()
-             where status in ('running', 'cancel_requested') and started_at < now() - interval '4 hours'`;
+             where status in ('running', 'cancel_requested') and started_at < now() - interval '6 hours'`;
     const [busy] = await tx`select id from runs where status = any(${ACTIVE}) limit 1`;
     if (busy) return { busy: busy.id as number };
     const [row] = await tx`

@@ -32,10 +32,10 @@ API_KEY = {
 }
 
 # provider -> required settings, USD per answer for each screen it offers, and its collector:
-# `collect(adapter, prompt)` or, for providers that take many prompts at once,
-# `batch(adapter, prompts, brand, stop)`.
+# `collect(adapter, prompt)` or, for providers that ask one prompt on many engines at once,
+# `many(adapters, prompt, brand, stop)`.
 WEB_PROVIDERS = {
-    "honeyb": {"keys": ["HONEYB_API_KEY"], "cost": honeyb.UNIT_COST, "batch": honeyb.collect_batch},
+    "honeyb": {"keys": ["HONEYB_API_KEY"], "cost": honeyb.UNIT_COST, "many": honeyb.collect_many},
     "dataforseo": {"keys": ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"], "cost": dataforseo.UNIT_COST,
                    "collect": dataforseo.collect},
     "scraperapi": {"keys": ["SCRAPERAPI_KEY"], "cost": scraperapi.UNIT_COST, "collect": scraperapi.collect},
@@ -81,19 +81,32 @@ def model_of(engine: dict) -> str | None:
     return engine.get("model") or (DEFAULT_MODEL[adapter]() if adapter in DEFAULT_MODEL else None)
 
 
-def batched(engine: dict) -> bool:
-    """Whether this engine's provider takes all prompts of a sample round in one go."""
-    return not config.MOCK_MODE and "batch" in WEB_PROVIDERS.get(provider_of(engine) or "", {})
+def takes_many(engine: dict) -> bool:
+    """Whether this engine's provider asks one prompt on several engines in one go."""
+    return not config.MOCK_MODE and "many" in WEB_PROVIDERS.get(provider_of(engine) or "", {})
 
 
-def collect_batch(engine: dict, prompts: list[str], brands: list[dict], stop) -> dict:
-    """prompt -> EngineResult or Exception."""
-    provider = provider_of(engine)
+def collect_many(group: list[dict], prompt: str, brands: list[dict], stop) -> dict:
+    """One prompt on engines of the same provider: engine code -> EngineResult or Exception."""
+    provider = provider_of(group[0])
     own = next((b for b in brands if b.get("is_own")), None) or {"name": "", "domains": []}
-    out = WEB_PROVIDERS[provider]["batch"](_adapter(engine), prompts, own, stop)
-    for res in out.values():
+    got = WEB_PROVIDERS[provider]["many"]([_adapter(e) for e in group], prompt, own, stop)
+    for res in got.values():
         if not isinstance(res, Exception):
             res.raw = {**(res.raw or {}), "provider": provider}
+    return {e["code"]: got[_adapter(e)] for e in group}
+
+
+def groups(rows: list[dict]) -> list[list[dict]]:
+    """Split engines into groups for collect_many: one provider each, and no screen twice."""
+    out: list[list[dict]] = []
+    for r in rows:
+        for g in out:
+            if provider_of(g[0]) == provider_of(r) and _adapter(r) not in [_adapter(x) for x in g]:
+                g.append(r)
+                break
+        else:
+            out.append([r])
     return out
 
 
