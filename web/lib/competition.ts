@@ -194,3 +194,36 @@ export function movers(
   }
   return out.sort((x, y) => y.weight - x.weight);
 }
+
+/** Share of voice of every brand in each run, for the trend. Same three bases as `shares`. */
+export async function shareTrend(runIds: number[], f: Filters) {
+  if (runIds.length === 0) return [];
+  const s = sql();
+  const from = s`
+    from responses r
+    join prompts p on p.id = r.prompt_id
+    join engines e on e.code = r.engine_code
+    join analyses a on a.response_id = r.id`;
+  const cond = s`where r.run_id = any(${runIds}) and r.status = 'ok' and not ${s.unsafe(BRAND_SQL)} ${where(f)}`;
+  const [mentions, cites] = await Promise.all([
+    s`select r.run_id, m.brand_id, sum(1.0 / m.pos)::float as w, count(*)::int as mentions ${from}
+      cross join lateral (
+        select (x->>'brand_id')::int as brand_id, min((x->>'position')::int) as pos from jsonb_array_elements(a.brands) x group by 1
+      ) m ${cond} group by 1, 2`,
+    s`select r.run_id, b.id as brand_id, count(distinct r.id)::int as cited ${from}
+      cross join lateral jsonb_array_elements(r.citations) c
+      join brands b on b.project_id = ${PROJECT_ID} and exists (
+        select 1 from unnest(b.domains) d
+        where lower(c->>'domain') = lower(d) or lower(c->>'domain') like '%.' || lower(d))
+      ${cond} group by 1, 2`,
+  ]);
+  return runIds.map((run) => {
+    const ms = mentions.filter((m) => m.run_id === run), cs = cites.filter((c) => c.run_id === run);
+    const W = ms.reduce((a, m) => a + m.w, 0), M = ms.reduce((a, m) => a + m.mentions, 0), C = cs.reduce((a, c) => a + c.cited, 0);
+    const of = (id: number) => {
+      const m = ms.find((x) => x.brand_id === id), c = cs.find((x) => x.brand_id === id);
+      return { sov: W ? (m?.w ?? 0) / W : null, sov_mention: M ? (m?.mentions ?? 0) / M : null, sov_cited: C ? (c?.cited ?? 0) / C : null };
+    };
+    return { run, of };
+  });
+}

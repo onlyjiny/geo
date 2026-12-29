@@ -127,3 +127,19 @@ export async function sourceStats(runIds: number[], f: Filters) {
     brands,
   };
 }
+
+/** Citations per engine and source type (for the mix of each engine). */
+export async function sourceMix(runIds: number[], f: Filters, brands: BrandDomains[]) {
+  if (runIds.length === 0) return new Map<string, Map<SourceType, number>>();
+  const rows = await sql()`
+    with ${cites(runIds, f)}
+    select engine_code, domain, count(*)::int as n from cites where domain <> '' group by 1, 2`;
+  const out = new Map<string, Map<SourceType, number>>();
+  for (const r of rows) {
+    const { type } = classify(r.domain, brands);
+    const m = out.get(r.engine_code) ?? new Map<SourceType, number>();
+    m.set(type, (m.get(type) ?? 0) + r.n);
+    out.set(r.engine_code, m);
+  }
+  return out;
+}

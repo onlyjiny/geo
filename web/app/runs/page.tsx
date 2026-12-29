@@ -1,5 +1,6 @@
 import "@/lib/env";
 import { connection } from "next/server";
+import { Split } from "@/components/Charts";
 import { RunPanel } from "@/components/RunPanel";
 import { allowed } from "@/lib/auth";
 import { sql } from "@/lib/db";
@@ -34,7 +35,7 @@ export default async function Runs() {
         <RunPanel canRun={await allowed("runs.execute")} />
         <div className="card">
           <h2>최근 수집 이력</h2>
-          <table>
+          <div style={{ overflowX: "auto" }}><table>
             <thead>
               <tr>
                 <th>#</th><th>유형</th><th>범위</th><th>점수 반영</th><th>상태</th><th className="num">진행</th>
@@ -52,7 +53,14 @@ export default async function Runs() {
                     <span className={`badge ${TONE[r.status] ?? ""}`}>{RUN_STATUS[r.status]}</span>
                     {r.error && <div className="sub" title={r.error}>{String(r.error).split("\n")[0].slice(0, 60)}</div>}
                   </td>
-                  <td className="num">{r.done_count}/{r.total_count}{r.failed_count ? ` (실패 ${r.failed_count})` : ""}</td>
+                  <td className="num" style={{ minWidth: 130 }}>
+                    {r.done_count}/{r.total_count}{r.failed_count ? ` (실패 ${r.failed_count})` : ""}
+                    <div style={{ marginTop: 4 }}><Split thin parts={[
+                      { key: "ok", name: "성공", value: r.done_count, color: "var(--c1)" },
+                      { key: "fail", name: "실패", value: r.failed_count, color: "var(--red)" },
+                      { key: "rest", name: "남음", value: Math.max(0, r.total_count - r.done_count - r.failed_count), color: "#eef0f3" },
+                    ]} /></div>
+                  </td>
                   <td className="num">{usd(r.cost_usd)}</td>
                   <td>{r.requested_by}</td>
                   <td>{dt(r.started_at ?? r.created_at)}</td>
@@ -60,7 +68,7 @@ export default async function Runs() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
         {failures.length > 0 && (
           <div className="card stack" id="failures">
@@ -84,7 +92,7 @@ export default async function Runs() {
         )}
         <div className="card">
           <h2>감사 로그</h2>
-          <table>
+          <div style={{ overflowX: "auto" }}><table>
             <tbody>
               {audit.map((a) => (
                 <tr key={a.id}>
@@ -95,7 +103,7 @@ export default async function Runs() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       </div>
     </>

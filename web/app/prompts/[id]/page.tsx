@@ -1,3 +1,5 @@
+import { Legend } from "@/components/Charts";
+import { LineChart } from "@/components/LineChart";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -47,6 +49,11 @@ export default async function PromptDetail({ params, searchParams }: {
   const matrixEngines = [...new Map(cells.map((c) => [c.engine_code, c])).values()].sort((a, b) => a.sort_order - b.sort_order);
   const cell = new Map(cells.map((c) => [`${c.engine_code}|${c.run_id}`, c]));
   const cols = [...runs].reverse();
+  const rates = cols.map((r) => {
+    const cs = cells.filter((c) => c.run_id === r.id);
+    const sum = (k: "ok" | "own" | "cited") => cs.reduce((a, c) => a + Number(c[k]), 0);
+    return { id: r.id as number, ok: sum("ok"), own: sum("own"), cited: sum("cited") };
+  }).filter((r) => r.ok > 0);
 
   const all = run
     ? await sql()`
@@ -109,6 +116,19 @@ export default async function PromptDetail({ params, searchParams }: {
           <div className="card">아직 수집된 응답이 없습니다.</div>
         ) : (
           <>
+            {rates.length > 1 && (
+              <div className="card">
+                <h2>자사 언급·인용 추이</h2>
+                <Legend items={[{ name: "자사 언급률", color: "var(--c1)", line: true }, { name: "자사 인용률", color: "var(--c3)", line: true }]} />
+                <LineChart title="회차별 자사 언급률과 인용률" fmt="pct" max={1} height={190} labels={rates.map((r) => `#${r.id}`)}
+                           notes={rates.map((r) => `수집 #${r.id} · 성공한 답변 ${r.ok}건`)}
+                           series={[
+                             { name: "자사 언급률", color: "var(--c1)", strong: true, values: rates.map((r) => r.own / r.ok) },
+                             { name: "자사 인용률", color: "var(--c3)", values: rates.map((r) => r.cited / r.ok) },
+                           ]} />
+              </div>
+            )}
+
             <div className="card">
               <h2>엔진 × 수집 회차</h2>
               <div className="sub" style={{ marginBottom: 8 }}>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
+import { Diverging, Dumbbells, Earned, Gauge, HBars, Legend, TableView, Tile } from "@/components/Charts";
 import { Bar } from "@/components/Trend";
 import { grade, num, pct } from "@/lib/format";
 import {
@@ -106,16 +107,23 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
         <div className="card">선택한 조건에 맞는 응답이 없습니다.</div>
       ) : (
         <div className="stack">
-          <div className="grid g3">
-            <div className="card kpi">
-              <div className="label">GEO 점수</div>
-              <div className="row" style={{ alignItems: "baseline" }}>
-                <div className="score-big">{num(m.geo_score, 0)}</div>
-                <div style={{ fontSize: 28, fontWeight: 700 }}>{grade(m.geo_score)}</div>
-              </div>
-              <div className="delta">
-                {prev ? <>직전 기간 {num(prev.geo_score, 1)} → <Change d={m.geo_score - prev.geo_score} /></> : "직전 기간 데이터 없음"}
-              </div>
+          <div className="grid score-top">
+            <div className="card">
+              <h2 style={{ margin: 0 }}>GEO 점수</h2>
+              <Gauge value={m.geo_score} label="GEO 점수">
+                <div className="sub">
+                  {prev ? <>직전 기간 {num(prev.geo_score, 1)} → <Change d={m.geo_score - prev.geo_score} /></> : "직전 기간 데이터 없음"}
+                </div>
+                <div className="sub">A 80 · B 65 · C 50 · D 35 이상 · F 35 미만</div>
+              </Gauge>
+            </div>
+            <div className="card">
+              <h2>영역별 변화</h2>
+              <Dumbbells labelWidth={86} rows={[
+                ...PARTS.map((p) => ({ key: p.key as string, label: p.label, now: m[p.key], before: prev ? prev[p.key] : null })),
+                ...(m.readiness !== null ? [{ key: "readiness", label: "AI 준비도", now: m.readiness, before: prev?.readiness ?? null }] : []),
+              ].map((r) => ({ ...r, text: <><b>{num(r.now, 0)}</b> <Change d={r.before === null ? null : r.now - r.before} /></> }))} />
+              {prev && <div className="sub" style={{ marginTop: 6 }}>흰 점 = 직전 기간 · 파란 점 = 현재</div>}
             </div>
             <div className="card kpi">
               <div className="label">신뢰도</div>
@@ -125,13 +133,6 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
               </div>
               <div className="sub" style={{ marginTop: 6 }}>응답 30건 미만이거나 수집 실패가 20%를 넘으면 낮음으로 표시합니다.</div>
             </div>
-            <div className="card kpi">
-              <div className="label">등급 기준</div>
-              <div className="sub" style={{ marginTop: 6, lineHeight: 1.8 }}>
-                A 80 이상 · B 65 이상 · C 50 이상 · D 35 이상 · F 35 미만
-              </div>
-              <div className="sub">목표값 설정(FR-SCR-07)은 다음 단계에서 추가합니다.</div>
-            </div>
           </div>
 
           <div className="card">
@@ -140,7 +141,12 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
               가시성·인용·경쟁력은 자사 이름이 들어간 &lsquo;{BRAND_INTENT}&rsquo;를 빼고 계산합니다(응답 {m.n.toLocaleString()}건).
               인식은 그 질문까지 포함한 전체 응답으로 계산합니다{m.brand ? `(${(m.n + m.brand.n).toLocaleString()}건)` : ""}.
             </div>
-            <table>
+            <Earned parts={[
+              ...PARTS.map((p) => ({ label: p.label, weight: WEIGHTS[p.key], score: m[p.key] })),
+              ...(m.readiness !== null ? [{ label: "AI 준비도", weight: READINESS_WEIGHT, score: m.readiness }] : []),
+            ]} />
+            <div className="sub" style={{ marginTop: 8 }}>칸 너비는 배점(100점 환산), 진한 부분은 얻은 점수입니다.</div>
+            <TableView label="산식과 정확한 수치 보기"><table>
               <thead>
                 <tr>
                   <th>영역</th><th className="num">가중치</th><th style={{ width: "18%" }}>점수</th><th className="num">점수</th>
@@ -202,7 +208,7 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
                   <td className="sub">Σ(영역 점수 × 가중치) ÷ {denom} · 기여 = 영역 점수 × 가중치 ÷ {denom}</td>
                 </tr>
               </tbody>
-            </table>
+            </table></TableView>
           </div>
 
           {m.brand && (
@@ -212,7 +218,17 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
                 자사 이름을 넣어 물으면 답변에 자사가 나오는 것이 당연하므로 노출·경쟁 점수에서는 뺍니다.
                 대신 그 답변이 자사를 정확하고 우호적으로 설명하는지, 공식 사이트를 출처로 쓰는지를 따로 봅니다.
               </div>
-              <table>
+              <div className="grid g4">
+                <Tile label="자사 언급률" value={pct(m.brand.mention_rate)} ratio={m.brand.mention_rate}
+                      delta={<Change d={prev?.brand ? (m.brand.mention_rate - prev.brand.mention_rate) * 100 : null} unit="%p" />} />
+                <Tile label="자사 도메인 인용률" value={pct(m.brand.citation_rate)} ratio={m.brand.citation_rate}
+                      delta={<Change d={prev?.brand ? (m.brand.citation_rate - prev.brand.citation_rate) * 100 : null} unit="%p" />} />
+                <Tile label="평균 감성 (−1~1)" value={num(m.brand.sentiment, 2)} ratio={m.brand.sentiment === null ? null : (m.brand.sentiment + 1) / 2}
+                      delta={<Change d={m.brand.sentiment !== null && prev?.brand?.sentiment != null ? m.brand.sentiment - prev.brand.sentiment : null} digits={2} />} />
+                <Tile label="위험 표현 지수" value={num(m.brand.risk_rate, 3)} ratio={m.brand.risk_rate}
+                      delta={<><Change d={prev?.brand ? m.brand.risk_rate - prev.brand.risk_rate : null} digits={3} invert /> · 낮을수록 좋음</>} />
+              </div>
+              <TableView><table>
                 <thead><tr><th>지표</th><th className="num">현재</th><th className="num">직전</th><th className="num">변화</th><th>의미</th></tr></thead>
                 <tbody>
                   {([
@@ -233,14 +249,24 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></TableView>
             </div>
           )}
 
           <div className="grid g2">
             <div className="card">
               <h2>입력 지표</h2>
-              <table>
+              <HBars max={1} labelWidth={150} textWidth={104} rows={([
+                ["언급률 (중요도 가중)", m.mention_rate, prev?.mention_rate], ["엔진 커버리지", m.engine_coverage, prev?.engine_coverage],
+                ["자사 도메인 인용률", m.citation_rate, prev?.citation_rate], ["SOV (위치 가중)", m.sov, prev?.sov],
+              ] as const).map(([label, v, b]) => ({
+                key: label, label, value: v, prev: b ?? null, text: <><b>{pct(v, 1)}</b> <Change d={b == null ? null : (v - b) * 100} unit="%p" /></>,
+                tip: b == null ? pct(v, 1) : `직전 ${pct(b, 1)} → 현재 ${pct(v, 1)}`,
+              }))} />
+              <div className="sub" style={{ marginTop: 10 }}>
+                {prev && "검은 선 = 직전 기간 · "}평균 {num(m.avg_position)}위 · 감성 {num(m.sentiment, 2)} · 위험 지수 {num(m.risk_rate, 3)} · 응답 {m.n.toLocaleString()}건
+              </div>
+              <TableView><table>
                 <thead><tr><th>지표</th><th className="num">현재</th><th className="num">직전</th><th className="num">변화</th></tr></thead>
                 <tbody>
                   {INDICATORS.map((i) => {
@@ -257,7 +283,7 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
                     );
                   })}
                 </tbody>
-              </table>
+              </table></TableView>
             </div>
             <div className="card">
               <h2>변동 원인 Top 5</h2>
@@ -269,7 +295,12 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
               ) : top.length === 0 ? (
                 <p className="muted">비교 가능한 엔진·상품이 없습니다.</p>
               ) : (
-                <table>
+                <>
+                  <Diverging labelWidth={170} rows={top.map((r) => ({
+                    key: `${r.dim}${r.name}`, label: <><span className="badge">{r.dim}</span> {r.name}</>, value: r.impact!, text: <Change d={r.impact} />,
+                    tip: `점수 ${num(r.before, 1)} → ${num(r.now, 1)}\n응답 비중 ${pct(r.share)}`,
+                  }))} />
+                  <TableView><table>
                   <thead><tr><th>구분</th><th>대상</th><th className="num">점수 변화</th><th className="num">비중</th><th className="num">영향(추정)</th></tr></thead>
                   <tbody>
                     {top.map((r) => (
@@ -282,14 +313,26 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></TableView>
+                </>
               )}
             </div>
           </div>
 
           <div className="card">
             <h2>엔진·상품별 점수</h2>
-            <table>
+            {prev && <Legend items={[{ name: "현재", color: "var(--c1)" }, { name: "직전 기간", color: "#8d95a3" }]} />}
+            <div className="grid g2" style={{ marginTop: 10 }}>
+              {(["엔진", "상품"] as const).map((dim) => (
+                <div key={dim}>
+                  <div className="section-label">{dim}별</div>
+                  <Dumbbells labelWidth={140} rows={rows.filter((r) => r.dim === dim).sort((a, b) => b.now - a.now).map((r) => ({
+                    key: r.name, label: r.name, now: r.now, before: r.before, text: <><b>{num(r.now, 0)}</b> <Change d={r.delta} /></>,
+                  }))} />
+                </div>
+              ))}
+            </div>
+            <TableView><table>
               <thead><tr><th>구분</th><th>대상</th><th className="num">현재</th><th className="num">직전</th><th className="num">변화</th><th className="num">응답 비중</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
@@ -303,7 +346,7 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></TableView>
           </div>
         </div>
       )}

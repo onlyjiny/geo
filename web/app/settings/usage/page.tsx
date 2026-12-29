@@ -1,3 +1,5 @@
+import { Legend, Split, TableView } from "@/components/Charts";
+import { LineChart } from "@/components/LineChart";
 import { Guard } from "@/components/ReadOnly";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -94,16 +96,21 @@ export default async function Usage({ searchParams }: { searchParams: Promise<{ 
       <div className="split">
         <div className="card">
           <h2>엔진별 수집량 (이번 달)</h2>
+          <Legend items={[{ name: "성공", color: "var(--c1)" }, { name: "실패", color: "var(--red)" }]} />
           <table>
             <thead><tr><th>엔진</th><th>채널</th><th style={{ width: "30%" }}>응답</th><th className="num">실패율</th><th className="num">비용</th></tr></thead>
             <tbody>
               {engines.map((e) => (
                 <tr key={e.code} style={e.active ? undefined : { opacity: 0.55 }}>
                   <td>{e.label}</td>
-                  <td className="sub">{CHANNEL_LABEL[e.channel as "api" | "browser"]}</td>
+                  <td className="sub nowrap">{CHANNEL_LABEL[e.channel as "api" | "browser"]}</td>
                   <td>
                     <div className="row" style={{ gap: 8 }}>
-                      <div className="meter" style={{ flex: 1 }}><span style={{ width: `${(e.n / maxN) * 100}%` }} /></div>
+                      <div style={{ flex: 1 }}><div style={{ width: `${(e.n / maxN) * 100}%` }}>
+                        {e.n > 0 && <Split thin parts={[
+                          { key: "ok", name: "성공", value: e.n - e.failed, color: "var(--c1)" }, { key: "fail", name: "실패", value: e.failed, color: "var(--red)" },
+                        ]} />}
+                      </div></div>
                       <span className="num" style={{ minWidth: 48 }}>{e.n.toLocaleString()}</span>
                     </div>
                   </td>
@@ -146,7 +153,17 @@ export default async function Usage({ searchParams }: { searchParams: Promise<{ 
 
           <div className="card">
             <h2>월별 추이</h2>
-            <table>
+            {trend.length > 0 && (
+              <>
+                <div className="section-label">수집 응답</div>
+                <LineChart title="월별 수집 응답" fmt="int" height={160} labels={trend.map((t) => t.m)}
+                           series={[{ name: "응답", color: "var(--c1)", strong: true, values: trend.map((t) => t.n) }]} />
+                <div className="section-label" style={{ marginTop: 12 }}>API 비용</div>
+                <LineChart title="월별 API 비용" fmt="usd" height={160} labels={trend.map((t) => t.m)} refs={budget && Math.max(...trend.map((t) => t.cost)) > budget * 0.5 ? [{ at: budget, label: `월 한도 $${budget}` }] : []}
+                           series={[{ name: "비용", color: "var(--c1)", strong: true, values: trend.map((t) => t.cost) }]} />
+              </>
+            )}
+            <TableView><table>
               <thead><tr><th>월</th><th style={{ width: "45%" }}>응답</th><th className="num">비용</th></tr></thead>
               <tbody>
                 {trend.length === 0 && <tr><td colSpan={3} className="sub">기록이 없습니다.</td></tr>}
@@ -163,7 +180,7 @@ export default async function Usage({ searchParams }: { searchParams: Promise<{ 
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></TableView>
           </div>
         </div>
       </div>

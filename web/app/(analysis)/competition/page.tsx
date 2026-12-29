@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
+import { HBars, Legend, Split, TableView, Tile } from "@/components/Charts";
+import { LineChart } from "@/components/LineChart";
 import { Bar } from "@/components/Trend";
-import { competitionCells, movers, shares, total, type Share } from "@/lib/competition";
+import { brandColors, OTHER } from "@/lib/chart";
+import { competitionCells, movers, shares, shareTrend, total, type Share } from "@/lib/competition";
 import { sql } from "@/lib/db";
 import { num, pct } from "@/lib/format";
 import { describe, filterOptions, filterQS, ids, parseFilters, PERIODS, runWindow, where } from "@/lib/metrics";
@@ -17,12 +20,11 @@ const BASIS = [
 ] as const;
 
 /** Signed change in percentage points, coloured. */
-function Delta({ v, digits = 1, invert = false, unit = "%p", scale = 100 }: { v: number | null; digits?: number; invert?: boolean; unit?: string; scale?: number }) {
+function Delta({ v, digits = 1, unit = "%p", scale = 100 }: { v: number | null; digits?: number; unit?: string; scale?: number }) {
   if (v === null || !Number.isFinite(v)) return <span className="muted">–</span>;
   const x = v * scale;
   if (Math.abs(x) < 0.5 * 10 ** -digits) return <span className="muted">변동 없음</span>;
-  const good = invert ? x < 0 : x > 0;
-  return <span className={good ? "up" : "down"}>{x > 0 ? "▲" : "▼"} {Math.abs(x).toFixed(digits)}{unit}</span>;
+  return <span className={x > 0 ? "up" : "down"}>{x > 0 ? "▲" : "▼"} {Math.abs(x).toFixed(digits)}{unit}</span>;
 }
 
 export default async function Competition({ searchParams }: { searchParams: SP }) {
@@ -52,7 +54,9 @@ export default async function Competition({ searchParams }: { searchParams: SP }
   if (!win.current.length) return head;
 
   const runIds = ids(win.current);
-  const [cur, prev] = await Promise.all([competitionCells(runIds, f), competitionCells(ids(win.previous), f)]);
+  const [cur, prev, trend] = await Promise.all([
+    competitionCells(runIds, f), competitionCells(ids(win.previous), f), shareTrend(ids(win.trend), f),
+  ]);
   const answers = total(cur.answers);
   if (answers === 0) return <>{head}<div className="card">선택한 조건에 맞는 응답이 없습니다.</div></>;
 
@@ -70,6 +74,12 @@ export default async function Competition({ searchParams }: { searchParams: SP }
   const leader = ranked[0];
   const ownRank = own ? rankOf(ranked, own.brand_id) : null;
   const ownRankPrev = own && hasPrev ? rankOf(prevRanked, own.brand_id) : null;
+  const colors = brandColors(rows);
+  const color = (id: number) => colors.get(id) ?? OTHER;
+  const byId = [...rows].sort((a, b) => Number(b.is_own) - Number(a.is_own) || a.brand_id - b.brand_id); // fixed order for legends
+  // Trend: us and the three strongest competitors; more lines would hide the story.
+  const lines = [own, ...ranked.filter((r) => !r.is_own).slice(0, 3)].filter((r): r is Share => Boolean(r));
+  const points = trend.filter((t) => t.of(0)[basis.key] !== null);
   const sentiment = rows.some((r) => r.sent_n > 0);
   const changes = hasPrev ? movers(cur, prev, engineLabel).slice(0, 6) : [];
   const prevLabel = f.period === "latest" ? (win.previous[0] ? `공식 수집 #${win.previous[0].id} 대비` : "") : `직전 ${f.period}일 대비`;
@@ -130,16 +140,13 @@ export default async function Competition({ searchParams }: { searchParams: SP }
       {head}
       <div className="stack">
         <div className="grid g4">
-          <div className="card kpi">
-            <div className="label">자사 SOV ({basis.label})</div>
-            <div className="value">{pct(val(own), 1)}</div>
-            <div className="delta">{hasPrev ? <Delta v={val(own) - val(ownPrev)} /> : "비교할 이전 수집 없음"}</div>
-          </div>
+          <Tile label={`자사 SOV (${basis.label})`} value={pct(val(own), 1)} trend={own ? points.map((t) => t.of(own.brand_id)[basis.key]!) : []}
+                delta={hasPrev ? <Delta v={val(own) - val(ownPrev)} /> : "비교할 이전 수집 없음"} />
           <div className="card kpi">
             <div className="label">자사 순위</div>
             <div className="value">{ownRank ? `${ownRank}위` : "–"}<span className="muted" style={{ fontSize: 14, fontWeight: 400 }}> / {ranked.length}개 브랜드</span></div>
             <div className="delta">
-              {ownRank && ownRankPrev ? (ownRank === ownRankPrev ? "변동 없음" : <Delta v={ownRank - ownRankPrev} invert digits={0} unit="계단" scale={1} />) : "–"}
+              {ownRank && ownRankPrev ? (ownRank === ownRankPrev ? "변동 없음" : <Delta v={ownRankPrev - ownRank} digits={0} unit="계단" scale={1} />) : "–"}
             </div>
           </div>
           <div className="card kpi">
@@ -169,7 +176,17 @@ export default async function Competition({ searchParams }: { searchParams: SP }
                 ))}
               </div>
             </div>
-            <div style={{ overflowX: "auto" }}>
+            <HBars max={maxVal} labelWidth={140} textWidth={130} rows={ranked.map((b, i) => {
+              const p = prevOf(b.brand_id);
+              return {
+                key: b.brand_id, value: val(b), prev: p ? val(p) : null, own: b.is_own,
+                label: <>{i + 1}. <Link href={link(b.brand_id)}>{b.is_own ? <b>{b.name}</b> : b.name}</Link></>,
+                text: <><b>{pct(val(b), 1)}</b> {hasPrev ? (p ? <Delta v={val(b) - val(p)} /> : <span className="badge amber">신규</span>) : null}</>,
+                tip: `언급률 ${pct(b.mention_rate)} · 평균 ${num(b.avg_position)}위\n인용 ${b.cited}건${b.positive === null ? "" : ` · 긍정 ${pct(b.positive)}`}`,
+              };
+            })} />
+            {hasPrev && <div className="sub" style={{ marginTop: 8 }}>검은 선 = 직전 수집의 값</div>}
+            <TableView label="순위·언급률·인용·긍정 표로 보기">
             <table className="lb">
               <thead>
                 <tr>
@@ -201,7 +218,7 @@ export default async function Competition({ searchParams }: { searchParams: SP }
                 })}
               </tbody>
             </table>
-            </div>
+            </TableView>
             <div className="sub" style={{ marginTop: 8 }}>
               인용 = 출처에 그 브랜드의 도메인(설정 › 경쟁사)이 들어간 답변 수.
               {!sentiment && " 긍정 = 브랜드 묘사가 긍정적인 답변 비율로, LLM 분석 모드로 수집한 응답부터 채워집니다(규칙 분석은 감성을 판정하지 않음)."}
@@ -230,6 +247,32 @@ export default async function Competition({ searchParams }: { searchParams: SP }
           </div>
         </div>
 
+        <div className="grid g2">
+          <div className="card">
+            <h2>SOV 추이</h2>
+            <div className="sub" style={{ marginBottom: 8 }}>{basis.label} · 자사와 상위 경쟁사 3곳 · 최근 공식 수집 {points.length}회</div>
+            <Legend items={lines.map((r) => ({ name: r.name, color: color(r.brand_id), line: true }))} />
+            <LineChart title={`${basis.label} SOV 추이`} fmt="pct" height={240} labels={points.map((t) => `#${t.run}`)} notes={points.map((t) => `공식 수집 #${t.run}`)}
+                       series={lines.map((r) => ({ name: r.name, color: color(r.brand_id), strong: r.is_own, values: points.map((t) => t.of(r.brand_id)[basis.key]) }))} />
+          </div>
+          <div className="card">
+            <h2>엔진별 가장 먼저 언급되는 브랜드</h2>
+            <div className="sub" style={{ marginBottom: 8 }}>답변에서 첫 번째로 나온 브랜드의 비중 · 칸을 누르면 그 프롬프트를 봅니다</div>
+            <Legend items={byId.map((r) => ({ name: r.name, color: color(r.brand_id) }))} />
+            <div className="hbars" style={{ marginTop: 12 }}>
+              {engineOrder.map((code) => (
+                <div key={code} className="hbar" style={{ gridTemplateColumns: "130px minmax(0, 1fr)" }}>
+                  <div className="hbar-label">{engineLabel(code)}</div>
+                  <Split parts={byId.map((b) => ({ b, n: firsts.get(code)!.find((x) => x.brand_id === b.brand_id)?.n ?? 0 })).map(({ b, n }) => ({
+                    key: b.brand_id, name: b.name, value: n, color: color(b.brand_id), on: b.brand_id === brandId && code === f.engine,
+                    href: `/competition${filterQS({ ...f, engine: code, channel: "" }, { basis: basis.value, brand: String(b.brand_id) })}#mentions`,
+                  }))} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
         <div className="card">
           <h2>상품별 Share of Voice</h2>
           <div className="sub" style={{ marginBottom: 8 }}>상품 × 브랜드 · {basis.label} · 진할수록 높음(가장 높은 칸 기준) · 테두리는 그 상품의 1위</div>
@@ -254,7 +297,7 @@ export default async function Competition({ searchParams }: { searchParams: SP }
                           <Link
                             href={link(b.brand_id, { product: h.product })}
                             className={`hm${lead ? " lead" : ""}`}
-                            style={{ background: `rgba(31, 94, 255, ${(v / heatMax) ** 1.5 * 0.85})`, color: v / heatMax > 0.6 ? "#fff" : undefined }}
+                            style={{ background: `rgba(31, 94, 255, ${(v / heatMax) ** 1.5 * 0.85})`, color: v / heatMax > 0.93 ? "#fff" : undefined }}
                             title={`${h.product} · ${b.name}: ${pct(v, 1)} — 언급된 프롬프트 보기`}
                           >
                             {v ? pct(v) : "·"}
@@ -267,35 +310,6 @@ export default async function Competition({ searchParams }: { searchParams: SP }
               </tbody>
             </table>
           </div>
-        </div>
-
-        <div className="card">
-          <h2>엔진별 가장 먼저 언급되는 브랜드</h2>
-          <table>
-            <tbody>
-              {engineOrder.map((code) => (
-                <tr key={code}>
-                  <td style={{ width: 200 }}>{engineLabel(code)}</td>
-                  <td>
-                    {firsts.get(code)!.sort((a, b) => b.n - a.n).slice(0, 4).map((x, i) => {
-                      const active = x.brand_id === brandId && code === f.engine;
-                      return (
-                        <Link
-                          key={x.brand_id}
-                          href={`/competition${filterQS({ ...f, engine: code, channel: "" }, { basis: basis.value, brand: String(x.brand_id) })}#mentions`}
-                          className={`badge${x.brand_id === own?.brand_id ? " green" : ""}`}
-                          style={{ marginRight: 6, outline: active ? "2px solid currentColor" : undefined }}
-                          title={`${engineLabel(code)}에서 ${x.name}이(가) 언급된 프롬프트 보기`}
-                        >
-                          {i + 1}. {x.name} {x.n}회
-                        </Link>
-                      );
-                    })}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
 
         {brandId && (

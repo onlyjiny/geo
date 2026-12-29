@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { Bar } from "@/components/Trend";
+import { Gauge, HBars, Split, Tile } from "@/components/Charts";
+import { LineChart } from "@/components/LineChart";
 import { allowed } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { dt, grade, num } from "@/lib/format";
+import { dt, num } from "@/lib/format";
 import { startAudit } from "./actions";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -41,8 +42,8 @@ function Mark({ c }: { c?: Check }) {
   if (!c || c.score === null) return <span className="sub">–</span>;
   const s = c.score;
   return (
-    <span title={c.detail} className={`badge ${s >= 0.999 ? "green" : s > 0 ? "amber" : "red"}`}>
-      {s >= 0.999 ? "통과" : s > 0 ? "일부" : "실패"}
+    <span title={c.detail} aria-label={s >= 0.999 ? "통과" : s > 0 ? "일부" : "실패"} className={`checkcell ${s >= 0.999 ? "ok" : s > 0 ? "part" : "no"}`}>
+      {s >= 0.999 ? "✓" : s > 0 ? "△" : "✕"}
     </span>
   );
 }
@@ -69,6 +70,8 @@ export default async function AuditPage({ searchParams }: { searchParams: SP }) 
     : [];
   const site = detail?.site ?? null;
   const prev = a ? history.find((h) => h.id < a.id && h.status === "done") : null;
+  const marks = pages.flatMap((p) => PAGE_CHECKS.map((c) => p.checks?.[c.id]?.score)).filter((x): x is number => typeof x === "number");
+  const past = history.filter((h) => h.status === "done").reverse(); // oldest first, for the trend
   const error = typeof sp.error === "string" ? sp.error : null;
 
   return (
@@ -115,27 +118,17 @@ export default async function AuditPage({ searchParams }: { searchParams: SP }) 
       ) : (
         <div className="stack">
           <div className="grid g4">
-            <div className="card kpi">
-              <div className="label">AI 준비도</div>
-              <div className="row" style={{ alignItems: "baseline" }}>
-                <div className="score-big">{num(a.readiness, 0)}</div>
-                <div style={{ fontSize: 28, fontWeight: 700 }}>{grade(a.readiness)}</div>
-              </div>
-              <div className="delta">
-                {prev ? <>직전 진단 #{prev.id} {num(prev.readiness, 1)} → {a.readiness - prev.readiness >= 0 ? "+" : ""}{num(a.readiness - prev.readiness, 1)}</> : "직전 진단 없음"}
-              </div>
-              <div className="sub" style={{ marginTop: 6 }}>(0.30 × 기술 접근성 + 0.15 × 구조화 데이터) ÷ 0.45</div>
+            <div className="card">
+              <h2 style={{ margin: 0 }}>AI 준비도</h2>
+              <Gauge value={Number(a.readiness ?? 0)} label="AI 준비도">
+                <div className="sub">
+                  {prev ? <>직전 진단 #{prev.id} {num(prev.readiness, 1)} → {a.readiness - prev.readiness >= 0 ? "+" : ""}{num(a.readiness - prev.readiness, 1)}</> : "직전 진단 없음"}
+                </div>
+              </Gauge>
             </div>
-            <div className="card kpi">
-              <div className="label">기술 접근성 (준비도의 30%)</div>
-              <div className="value">{num(a.technical, 0)}</div>
-              <Bar value={(a.technical ?? 0) / 100} />
-            </div>
-            <div className="card kpi">
-              <div className="label">구조화 데이터 (15%)</div>
-              <div className="value">{num(a.structured, 0)}</div>
-              <Bar value={(a.structured ?? 0) / 100} />
-            </div>
+            <Tile label="기술 접근성 (준비도의 30%)" value={num(a.technical, 0)} ratio={(a.technical ?? 0) / 100}
+                  trend={past.map((h) => Number(h.technical ?? 0))} delta="준비도 = (0.30 × 기술 접근성 + 0.15 × 구조화 데이터) ÷ 0.45" />
+            <Tile label="구조화 데이터 (15%)" value={num(a.structured, 0)} ratio={(a.structured ?? 0) / 100} trend={past.map((h) => Number(h.structured ?? 0))} />
             <div className="card kpi">
               <div className="label">아직 진단하지 않는 항목</div>
               <div className="sub" style={{ marginTop: 6, lineHeight: 1.7 }}>
@@ -153,6 +146,14 @@ export default async function AuditPage({ searchParams }: { searchParams: SP }) 
             {issues.length === 0 ? (
               <div className="sub">발견된 문제가 없습니다.</div>
             ) : (
+              <>
+              <div style={{ margin: "4px 0 12px" }}>
+                <HBars labelWidth={260} textWidth={56} rows={[...issues].sort((x, y) => Number(y.impact) - Number(x.impact)).slice(0, 6).map((i) => ({
+                  key: i.id, value: Number(i.impact), text: `+${num(i.impact, 1)}점`,
+                  label: <><span className={`badge ${SEVERITY[i.severity].cls}`}>{SEVERITY[i.severity].label}</span> {i.title}</>, tip: i.recommendation ?? undefined,
+                }))} />
+                <div className="sub" style={{ marginTop: 6 }}>고치면 많이 오르는 순서입니다.</div>
+              </div>
               <table>
                 <thead>
                   <tr><th>심각도</th><th>문제</th><th className="num">페이지</th><th className="num">영향</th><th>권장 조치</th></tr>
@@ -182,6 +183,7 @@ export default async function AuditPage({ searchParams }: { searchParams: SP }) 
                   ))}
                 </tbody>
               </table>
+              </>
             )}
           </div>
 
@@ -218,27 +220,29 @@ export default async function AuditPage({ searchParams }: { searchParams: SP }) 
             </div>
             <div className="card">
               <h2>점검 항목별 점수</h2>
-              <table>
-                <tbody>
-                  {CHECKS.map((c) => {
-                    const s = site?.checks?.[c.id]?.score as number | null | undefined;
-                    return (
-                      <tr key={c.id}>
-                        <td className="sub" style={{ width: 56, whiteSpace: "nowrap" }}>{c.group === "technical" ? "기술" : "구조화"}</td>
-                        <td>{c.label}</td>
-                        <td style={{ width: "30%" }}>{s == null ? <span className="sub">해당 없음</span> : <Bar value={s} />}</td>
-                        <td className="num" style={{ width: 50 }}>{s == null ? "–" : num(s * 100, 0)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <HBars max={1} labelWidth={210} textWidth={52} rows={CHECKS.map((c) => {
+                const v = site?.checks?.[c.id]?.score as number | null | undefined;
+                return {
+                  key: c.id, label: c.label, value: v ?? 0, text: v == null ? "해당 없음" : `${num(v * 100, 0)} ${v >= 0.999 ? "✓" : v > 0 ? "△" : "✕"}`,
+                  color: v != null && v >= 0.999 ? "var(--green)" : v != null && v >= 0.5 ? "#e0a100" : "var(--red)", tip: site?.checks?.[c.id]?.detail || undefined,
+                };
+              })} />
               <div className="sub" style={{ marginTop: 8 }}>페이지 점수는 중요도 가중 평균입니다 (홈 3 · AI가 인용한 페이지 2 · 사이트맵 1).</div>
             </div>
           </div>
 
           <div className="card">
             <h2>진단한 페이지 ({pages.length})</h2>
+            <div style={{ maxWidth: 520, margin: "0 0 12px" }}>
+              <Split parts={[
+                { key: "ok", name: "통과", value: marks.filter((x) => x >= 0.999).length, color: "var(--green)" },
+                { key: "part", name: "일부", value: marks.filter((x) => x > 0 && x < 0.999).length, color: "#b26a00" },
+                { key: "no", name: "실패", value: marks.filter((x) => x <= 0).length, color: "var(--red)" },
+              ]} />
+              <div className="sub" style={{ marginTop: 4 }}>
+                페이지 점검 {marks.length}건: 통과 {marks.filter((x) => x >= 0.999).length} · 일부 {marks.filter((x) => x > 0 && x < 0.999).length} · 실패 {marks.filter((x) => x <= 0).length}
+              </div>
+            </div>
             <div style={{ overflowX: "auto" }}>
               <table>
                 <thead>
@@ -266,7 +270,7 @@ export default async function AuditPage({ searchParams }: { searchParams: SP }) 
                 </tbody>
               </table>
             </div>
-            <div className="sub" style={{ marginTop: 8 }}>배지에 마우스를 올리면 상세 내용이 보입니다.</div>
+            <div className="sub" style={{ marginTop: 8 }}>✓ 통과 · △ 일부 · ✕ 실패. 칸에 마우스를 올리면 상세 내용이 보입니다.</div>
           </div>
         </div>
       )}
@@ -274,6 +278,10 @@ export default async function AuditPage({ searchParams }: { searchParams: SP }) 
       {history.length > 0 && (
         <div className="card" style={{ marginTop: 16 }}>
           <h2>진단 이력</h2>
+          {past.length > 1 && (
+            <LineChart title="AI 준비도 추이" max={100} height={180} labels={past.map((h) => `#${h.id}`)} notes={past.map((h) => `진단 #${h.id} · ${dt(h.finished_at)}`)}
+                       series={[{ name: "AI 준비도", color: "var(--c1)", strong: true, values: past.map((h) => (h.readiness === null ? null : Number(h.readiness))) }]} />
+          )}
           <table>
             <thead>
               <tr><th>#</th><th>상태</th><th>요청</th><th>완료</th><th className="num">페이지</th><th className="num">준비도</th><th className="num">기술</th><th className="num">구조화</th></tr>

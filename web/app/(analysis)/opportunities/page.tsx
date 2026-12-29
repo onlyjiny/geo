@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
+import { CellBar, HBars, Tile } from "@/components/Charts";
 import { pct } from "@/lib/format";
 import { describe, filterOptions, ids, opportunities, type Opportunity, parseFilters, PERIODS, runWindow } from "@/lib/metrics";
 
@@ -13,9 +14,9 @@ function Table({ list, kind }: { list: Opportunity[]; kind: "comp" | "uncited" }
         <tr>
           <th>프롬프트</th><th>상품</th><th className="num">중요도</th>
           {kind === "comp" ? (
-            <><th className="num">경쟁사 등장</th><th>언급된 경쟁사</th><th>경쟁사만 나온 엔진</th></>
+            <><th>경쟁사 등장률</th><th>언급된 경쟁사</th><th>경쟁사만 나온 엔진</th></>
           ) : (
-            <><th className="num">자사 언급</th><th className="num">경쟁사 등장</th><th>함께 언급된 경쟁사</th></>
+            <><th>자사 언급률</th><th>경쟁사 등장률</th><th>함께 언급된 경쟁사</th></>
           )}
         </tr>
       </thead>
@@ -27,14 +28,14 @@ function Table({ list, kind }: { list: Opportunity[]; kind: "comp" | "uncited" }
             <td className="num">{o.importance.toFixed(1)}</td>
             {kind === "comp" ? (
               <>
-                <td className="num">{o.comp}/{o.n} ({pct(o.comp / o.n)})</td>
+                <td style={{ minWidth: 150 }}><CellBar own={false} value={o.comp / o.n} text={pct(o.comp / o.n)} tip={`답변 ${o.n}건 중 ${o.comp}건`} /></td>
                 <td>{o.competitors.slice(0, 4).join(", ")}</td>
                 <td className="sub">{o.engines.join(", ")}</td>
               </>
             ) : (
               <>
-                <td className="num">{o.own}/{o.n} ({pct(o.own / o.n)})</td>
-                <td className="num">{o.comp}/{o.n}</td>
+                <td style={{ minWidth: 150 }}><CellBar value={o.own / o.n} text={pct(o.own / o.n)} tip={`답변 ${o.n}건 중 ${o.own}건`} /></td>
+                <td style={{ minWidth: 150 }}><CellBar own={false} value={o.comp / o.n} text={pct(o.comp / o.n)} tip={`답변 ${o.n}건 중 ${o.comp}건`} /></td>
                 <td>{o.competitors.slice(0, 4).join(", ")}</td>
               </>
             )}
@@ -42,6 +43,23 @@ function Table({ list, kind }: { list: Opportunity[]; kind: "comp" | "uncited" }
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** How many prompts each key (product, competitor, engine) accounts for, most first. */
+function tally(keys: string[]) {
+  const n = new Map<string, number>();
+  for (const k of keys) n.set(k, (n.get(k) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]).slice(0, 8);
+}
+
+function Counts({ title, help, list }: { title: string; help: string; list: [string, number][] }) {
+  return (
+    <div className="card">
+      <h2>{title}</h2>
+      <div className="sub" style={{ marginBottom: 10 }}>{help}</div>
+      <HBars labelWidth={120} textWidth={44} rows={list.map(([k, v]) => ({ key: k, label: k, value: v, text: `${v}개` }))} />
+    </div>
   );
 }
 
@@ -62,6 +80,19 @@ export default async function Opportunities({ searchParams }: { searchParams: SP
       </div>
       <FilterBar value={f} periods={PERIODS} engines={opts.engines} products={opts.products} />
       <div className="stack">
+        {win.current.length > 0 && (
+          <div className="grid g2">
+            <Tile label="경쟁사만 언급되는 프롬프트" value={`${opp.competitorOnly.length}개`} delta="콘텐츠 보강이 가장 먼저 필요한 질문" />
+            <Tile label="언급되지만 인용되지 않는 프롬프트" value={`${opp.uncited.length}개`} delta="자사 페이지가 출처로 쓰이지 않은 질문" />
+          </div>
+        )}
+        {opp.competitorOnly.length > 0 && (
+          <div className="grid g3">
+            <Counts title="어떤 상품에서 빠졌나" help="경쟁사만 나온 프롬프트 수" list={tally(opp.competitorOnly.map((o) => o.product))} />
+            <Counts title="누가 그 자리에 있나" help="그 프롬프트에 언급된 경쟁사" list={tally(opp.competitorOnly.flatMap((o) => o.competitors))} />
+            <Counts title="어느 엔진에서 빠졌나" help="경쟁사만 나온 엔진" list={tally(opp.competitorOnly.flatMap((o) => o.engines))} />
+          </div>
+        )}
         <div className="card">
           <h2>경쟁사만 언급되는 프롬프트 ({opp.competitorOnly.length})</h2>
           <div className="sub" style={{ marginBottom: 8 }}>
