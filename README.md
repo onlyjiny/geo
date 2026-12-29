@@ -1,6 +1,6 @@
 # GEO Admin (데모)
 
-AI 검색·답변 엔진(ChatGPT, Google AI Overviews·AI Mode, Gemini, Perplexity, Claude)이 **한국투자증권**을 얼마나 언급·인용·추천하는지 수집하고 점수로 보여 주는 내부 관리자 사이트의 데모입니다.
+AI 검색·답변 엔진(ChatGPT, Google AI Overviews·AI Mode, Gemini, Perplexity, Claude, Copilot, 네이버 AI)이 **한국투자증권**을 얼마나 언급·인용·추천하는지 수집하고 점수로 보여 주는 내부 관리자 사이트의 데모입니다.
 
 - 요구사항: [docs/01_functional_requirements.md](docs/01_functional_requirements.md)
 - 운영 환경(정식): [docs/02_implementation_environment.md](docs/02_implementation_environment.md)
@@ -38,6 +38,7 @@ db/        PostgreSQL 스키마·초기 데이터 ─ Neon 무료 플랜
 | 설정 › AI 엔진·채널 | 엔진 추가(엔진 + API/웹 화면 선택, 모델·샘플 수·단가), 사용 켜기/끄기, 수집 때 기록된 모델 버전 |
 | 설정 › 수집 스케줄 | 핵심·탐색 세트 주기(매일/매주/격주/매월·요일·시각), 샘플 수·동시 실행·재시도, 다음 실행 예정, 수동 실행, 최근 이력 |
 | 설정 › 사용량 | 이번 달 응답 수·비용·소요 시간·저장 용량, 엔진별 수집량, 월 한도(80% 경고), 월별 추이 |
+| 설정 › 화면 수집 업체 | 웹 화면을 수집할 기본 업체 선택, 접속 정보(암호화 저장), 업체별 지원 화면·단가 비교 |
 | 설정 › API 키·수집 모드 | API 키(암호화 저장), 목업/실제 수집 전환 |
 | 설정 › 사용자 관리 | 슈퍼 어드민만: 계정 만들기(임시 비밀번호), 이름·권한·사용 여부 변경, 비밀번호 초기화(잠금 해제). 권한: 슈퍼 어드민(전체) · 수집 실행자(수집 실행·취소, 프롬프트 관리, 브랜드·경쟁사 추가·편집) · 일반 사용자(보기만) |
 | 로그인·비밀번호 변경 | 아이디·비밀번호 로그인(5회 실패 시 10분 잠금, 세션 7일), 임시 비밀번호는 첫 로그인 때 변경 강제, 왼쪽 아래에서 본인 비밀번호 변경·로그아웃 |
@@ -49,17 +50,23 @@ GEO Score는 요구사항 §4.10의 가중치를 쓰고, API와 화면 답변을
 ### 엔진별 수집 경로
 | 코드 | 엔진 | 경로 | 필요한 값 |
 |---|---|---|---|
-| chatgpt_web | ChatGPT 화면 | DataForSEO LLM Scraper | DATAFORSEO_LOGIN/PASSWORD |
-| google_aio_web | Google AI Overviews | DataForSEO SERP (organic, `ai_overview`) | 〃 |
-| google_aimode_web | Google AI Mode | DataForSEO SERP (AI Mode) | 〃 |
-| gemini_web | Gemini 화면 | DataForSEO LLM Scraper | 〃 |
-| perplexity_web | Perplexity 화면 | ScraperAPI Perplexity (국가 지정 불가) | SCRAPERAPI_KEY |
+| *_web | 웹 화면 (ChatGPT, Gemini, Perplexity, Google AI Overviews·AI Mode, Copilot, 네이버 AI 브리핑·AI 모드) | 관리자가 고른 **화면 수집 업체** (아래 표) | 고른 업체의 키 |
 | chatgpt_api | ChatGPT API | OpenAI Responses API + 웹 검색 | OPENAI_API_KEY |
 | gemini_api | Gemini API | Gemini API + Google 검색 그라운딩 | GEMINI_API_KEY |
 | perplexity_api | Perplexity | Sonar API | PERPLEXITY_API_KEY |
 | claude_api | Claude | Messages API + 웹 검색 | ANTHROPIC_API_KEY |
 
-표의 코드는 수집기(adapter)입니다. **설정 › AI 엔진·채널**에서 같은 수집기로 모델만 다른 엔진을 더 추가할 수 있습니다(예: Claude Opus와 Sonnet 비교). 사용이 켜져 있고 키가 있는 엔진만 수집합니다. Claude 화면은 로그인이 필요하고 약관상 자동 접근이 제한되며, Copilot 화면은 연결한 수집 대행이 제공하지 않아 추가할 수 없습니다. DataForSEO에서 한국(`location_code=2410`, `ko`) 지원 여부, 특히 AI Mode는 처음 실행할 때 확인하세요. 안 되면 그 엔진의 사용을 끄세요.
+**화면 수집 업체** — 설정 › 화면 수집 업체에서 기본 업체를 고르고 키를 넣습니다. 엔진 편집에서 엔진별로 다른 업체를 고를 수도 있습니다. 한 업체에 장애가 나면 업체만 바꾸면 되고, 자동으로 넘어가지는 않습니다.
+
+| 업체 (`WEB_PROVIDER`) | 지원 화면 | 필요한 값 |
+|---|---|---|
+| Honeyb (`honeyb`, 기본) | 위 화면 전부. 한국 지정 | HONEYB_API_KEY |
+| DataForSEO (`dataforseo`) | ChatGPT, Gemini, AI Overviews, AI Mode. 한국 지정 | DATAFORSEO_LOGIN/PASSWORD |
+| ScraperAPI (`scraperapi`) | ChatGPT, Gemini, Perplexity, AI Mode. 국가 지정은 AI Mode만 | SCRAPERAPI_KEY |
+
+Honeyb에는 엔진·샘플 회차별로 질문을 묶어 한 작업으로 보내고(자사 브랜드 이름·도메인도 필수 값이라 함께 전송), 실패한 질문만 다시 요청합니다. 어느 업체로 수집했는지는 응답의 `raw.provider`에 남습니다. 업체를 추가하려면 `worker/geo_worker/engines/`에 수집기를 만들어 `WEB_PROVIDERS`에, 같은 내용을 `web/lib/engines.ts`의 `PROVIDERS`에 등록합니다.
+
+표의 코드는 수집기(adapter)입니다. **설정 › AI 엔진·채널**에서 같은 수집기로 모델만 다른 엔진을 더 추가할 수 있습니다(예: Claude Opus와 Sonnet 비교). 사용이 켜져 있고 키가 있는 엔진만 수집합니다. Claude 화면은 로그인이 필요하고 약관상 자동 접근이 제한되어 API로만 수집합니다. Copilot과 네이버 AI 브리핑·AI 모드는 지금은 Honeyb만 지원합니다. 네이버 AI 브리핑이 뜨지 않은 질문은 수집 실패로 남고 점수 계산에서 빠집니다. DataForSEO에서 한국(`location_code=2410`, `ko`) 지원 여부, 특히 AI Mode는 처음 실행할 때 확인하세요. 안 되면 그 엔진의 사용을 끄세요.
 
 API 수집기 4개는 모두 웹 검색을 켜 두고 호출합니다. 실제 서비스처럼 검색할지는 엔진이 스스로 정하며, 검색 여부와 엔진이 쓴 검색어는 응답의 `raw.searched`·`raw.queries`에 남고 프롬프트 상세 화면에 표시됩니다(Perplexity는 검색어를 제공하지 않아 여부만 기록). 검색 없이 모델만 호출하면 학습 시점의 지식만 반영되고 인용 출처가 없어 GEO의 핵심 지표(자사 도메인 인용)를 잴 수 없기 때문입니다.
 
@@ -148,7 +155,7 @@ API 키는 배포 후 관리자 화면의 **설정 → API 키**에서 입력합
 설정 › **API 키·수집 모드**에서:
 1. **GitHub 토큰** 입력 — '지금 실행' 버튼이 GitHub Actions 수집을 시작할 때 씁니다.
    GitHub → Settings → Developer settings → Fine-grained tokens → 저장소 `onlyjiny/geo`만, 권한 **Actions: Read and write**
-2. 쓸 엔진의 **API 키** 입력 (Anthropic·OpenAI·Gemini·Perplexity·DataForSEO·ScraperAPI 중 필요한 것)
+2. 쓸 엔진의 **API 키** 입력 (Anthropic·OpenAI·Gemini·Perplexity 중 필요한 것). 웹 화면은 설정 › **화면 수집 업체**에서 업체를 고르고 키 입력
 3. **수집 모드**를 '실제 수집'으로 바꾸고 저장
 4. 프롬프트 상세에서 프롬프트 1개만 먼저 실행해 비용과 응답을 확인
 

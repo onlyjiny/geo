@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { currentUser, requirePerm } from "@/lib/auth";
+import { providerOf, PROVIDERS } from "@/lib/engines";
 import { canEncrypt, isKnown, isSecret, remove, save, syncEngines, PLAIN_DEFS } from "@/lib/settings";
 
 function done(back: string, msg: string): never {
@@ -44,6 +45,24 @@ export async function clearSetting(form: FormData) {
   done(back, `${key} 삭제됨`);
 }
 
+/** 화면 수집 업체: save the entered keys of one provider and, unless intent is "keys", make it the default. */
+export async function saveProvider(form: FormData) {
+  await requirePerm("system.edit");
+  const back = "/settings/providers";
+  const p = providerOf(String(form.get("provider") ?? ""));
+  if (!p) done(back, "수집 업체를 고르세요.");
+  const entered = p.keys.map((k) => [k, String(form.get(k) ?? "").trim()] as const).filter(([, v]) => v);
+  if (entered.length && !canEncrypt()) done(back, "서버에 SETTINGS_SECRET이 없어 키를 저장할 수 없습니다.");
+  const makeDefault = form.get("intent") !== "keys";
+  if (!makeDefault && !entered.length) done(back, "저장할 값을 입력하세요.");
+  const by = await currentUser();
+  for (const [k, v] of entered) await save(k, v, by);
+  if (makeDefault) await save("WEB_PROVIDER", p.key, by);
+  await syncEngines();
+  await audit(by, "settings.provider.save", { provider: p.key, default: makeDefault, keys: entered.map(([k]) => k) });
+  done(back, makeDefault ? `기본 수집 업체를 ${p.name}(으)로 저장했습니다. 다음 수집부터 적용됩니다.` : `${p.name} 접속 정보를 저장했습니다.`);
+}
+
 const RANGES: Record<string, [number, number, string]> = {
   SAMPLES: [1, 5, "반복 샘플 수는 1–5 사이입니다."],
   CONCURRENCY: [1, 8, "동시 실행은 1–8 사이입니다."],
@@ -63,6 +82,7 @@ export async function savePlain(form: FormData) {
     const n = Number(values[k]);
     if (!(values[k] !== "" && n >= lo && n <= hi)) done(back, msg);
   }
+  if (values.WEB_PROVIDER !== undefined && !PROVIDERS.some((p) => p.key === values.WEB_PROVIDER)) done(back, "알 수 없는 수집 업체입니다.");
   if (values.GITHUB_REPO && !/^[\w.-]+\/[\w.-]+$/.test(values.GITHUB_REPO)) done(back, "GitHub 저장소는 owner/name 형식입니다.");
   for (const [k, v] of Object.entries(values)) await save(k, v, by);
   await syncEngines();

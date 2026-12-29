@@ -307,6 +307,16 @@ create table if not exists schema_migrations (
 
 -- v0.12: Perplexity web screen (ScraperAPI) for databases seeded before it existed.
 insert into engines (code, label, engine, channel, adapter, unit_cost_usd, sort_order, builtin)
-select 'perplexity_web', 'Perplexity (화면)', 'Perplexity', 'browser', 'perplexity_web', 0.0123, 39, true
+select v.code, v.label, v.engine, 'browser', v.code, v.cost, v.sort_order, true
+from (values
+  ('perplexity_web', 'Perplexity (화면)', 'Perplexity', 0.0055, 39),
+  ('copilot_web', 'Microsoft Copilot (화면)', 'Microsoft Copilot', 0.0011, 60),
+  ('naver_briefing_web', '네이버 AI 브리핑 (화면)', '네이버 AI 브리핑', 0.0011, 70),
+  ('naver_aimode_web', '네이버 AI 모드 (화면)', '네이버 AI 모드', 0.0011, 71)
+) as v (code, label, engine, cost, sort_order)
 where exists (select 1 from engines)
 on conflict (code) do nothing;
+
+-- Web-screen provider of one engine (honeyb, dataforseo, scraperapi); null = the default chosen
+-- on the settings page (WEB_PROVIDER).
+alter table engines add column if not exists provider text;

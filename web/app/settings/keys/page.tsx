@@ -1,10 +1,12 @@
 import { Guard } from "@/components/ReadOnly";
 import "@/lib/env";
+import Link from "next/link";
 import { connection } from "next/server";
 import { Flash } from "@/components/Flash";
 import { sql } from "@/lib/db";
 import { dt } from "@/lib/format";
 import { triggerMode } from "@/lib/runs";
+import { PROVIDERS } from "@/lib/engines";
 import { canEncrypt, PLAIN_DEFS, SECRET_DEFS, views } from "@/lib/settings";
 import { clearSetting, savePlain, saveSecret } from "../actions";
 
@@ -13,6 +15,7 @@ const TRIGGER = {
   local: "이 컴퓨터에서 워커 실행 (로컬 개발)",
   none: "실행 수단 없음 — GitHub 토큰을 입력해야 '지금 실행'이 동작합니다",
 };
+const WEB_KEYS = PROVIDERS.flatMap((p) => p.keys); // entered on 화면 수집 업체
 const BACK = "/settings/keys";
 
 export default async function Keys({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
@@ -56,11 +59,12 @@ export default async function Keys({ searchParams }: { searchParams: Promise<{ m
         <h2>API 키</h2>
         <p className="sub" style={{ marginTop: -6 }}>
           키는 암호화해 DB에 저장하고, 화면에는 끝 4자리만 보여 줍니다. 저장한 키가 서버 환경 변수보다 우선합니다.
+          웹 화면 수집에 쓰는 키는 <Link href="/settings/providers">화면 수집 업체</Link>에서 입력합니다.
         </p>
         <table>
           <thead><tr><th style={{ width: "28%" }}>항목</th><th style={{ width: "26%" }}>현재</th><th>새 값 입력</th></tr></thead>
           <tbody>
-            {SECRET_DEFS.map((d) => {
+            {SECRET_DEFS.filter((d) => !WEB_KEYS.includes(d.key)).map((d) => {
               const s = v[d.key];
               return (
                 <tr key={d.key}>

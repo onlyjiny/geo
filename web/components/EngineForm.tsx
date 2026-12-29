@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ADAPTERS, CALL_PROFILE, CHANNEL_LABEL, MODELS, unitCostFor, VENDORS, type Channel } from "@/lib/engines";
+import { CALL_PROFILE, CHANNEL_LABEL, MODELS, providerOf, providersFor, routeOf, unitCostFor, VENDORS, type Channel } from "@/lib/engines";
 
-type Existing = { code: string; label: string; engine: string; channel: Channel; adapter: string; model: string | null; samples: number | null; unit_cost_usd: number };
+type Existing = { code: string; label: string; engine: string; channel: Channel; adapter: string; model: string | null; provider: string | null; samples: number | null; unit_cost_usd: number };
 
 const CUSTOM = "__custom";
 
@@ -13,7 +13,7 @@ const CUSTOM = "__custom";
 export function EngineForm({ action, engine, defaults }: {
   action: (f: FormData) => Promise<void>;
   engine?: Existing;
-  defaults: { samples: string; models: Record<string, string> };
+  defaults: { samples: string; models: Record<string, string>; provider: string };
 }) {
   const [vendorKey, setVendor] = useState(engine ? "" : "claude");
   const vendor = VENDORS.find((v) => v.key === vendorKey);
@@ -23,12 +23,15 @@ export function EngineForm({ action, engine, defaults }: {
   const [choice, setChoice] = useState(engine?.model ? (listed(engine.model) ? engine.model : CUSTOM) : "");
   const [custom, setCustom] = useState(engine?.model && !listed(engine.model) ? engine.model : "");
   const [manualUnit, setManualUnit] = useState(engine ? String(engine.unit_cost_usd) : "");
+  const [provider, setProvider] = useState(engine?.provider ?? ""); // "" = follow the default provider
   const adapter = engine ? engine.adapter : spec?.adapter ?? "";
   const isApi = engine ? engine.channel === "api" : channel === "api";
   const defaultModel = defaults.models[adapter] ?? "";
   const options = MODELS[adapter] ?? [];
   const model = choice === CUSTOM ? custom.trim() : choice; // "" = follow the default setting
-  const auto = isApi ? unitCostFor(adapter, choice === CUSTOM ? model : model || defaultModel) : ADAPTERS[adapter]?.unitCost ?? null;
+  const route = !isApi && adapter ? routeOf({ adapter, provider }, defaults.provider) : null;
+  const defaultProvider = providerOf(defaults.provider);
+  const auto = isApi ? unitCostFor(adapter, choice === CUSTOM ? model : model || defaultModel) : route?.cost ?? 0;
   const unit = auto ?? manualUnit;
 
   const pick = (vk: string, ch: Channel) => {
@@ -38,6 +41,7 @@ export function EngineForm({ action, engine, defaults }: {
     setChannel(ok);
     setChoice("");
     setCustom("");
+    setProvider("");
   };
 
   return (
@@ -66,7 +70,7 @@ export function EngineForm({ action, engine, defaults }: {
               </label>
               <label>
                 <input type="radio" name="channel" value="browser" checked={channel === "browser"} disabled={!vendor?.browser} onChange={() => setChannel("browser")} />
-                웹 화면 — 실제 사용자가 보는 화면 결과{vendor?.browser && ` (수집 대행 ${vendor.browser.provider})`}
+                웹 화면 — 실제 사용자가 보는 화면 결과
               </label>
             </div>
             {vendor?.note && <span className="sub">{vendor.note}</span>}
@@ -82,7 +86,7 @@ export function EngineForm({ action, engine, defaults }: {
           <input type="text" name="label" defaultValue={engine?.label} placeholder="비우면 자동 (예: Claude (API · 모델))" required={Boolean(engine)} />
         </label>
         <label className="field">
-          <span>모델 {isApi ? "" : "(웹 화면은 서비스 기본 모델)"}</span>
+          <span>{isApi ? "모델" : "화면 수집 업체 (모델은 서비스 기본)"}</span>
           {isApi ? (
             <>
               <select value={choice} onChange={(e) => setChoice(e.target.value)}>
@@ -96,7 +100,12 @@ export function EngineForm({ action, engine, defaults }: {
               <input type="hidden" name="model" value={model} />
             </>
           ) : (
-            <input type="text" disabled placeholder="기본 모델" />
+            <select name="provider" value={provider} onChange={(e) => setProvider(e.target.value)}>
+              <option value="">
+                기본값 따름 ({defaultProvider?.name ?? "-"}{defaultProvider && !(adapter in defaultProvider.cost) ? " — 이 화면 지원 안 함" : ""})
+              </option>
+              {providersFor(adapter).map((p) => <option key={p.key} value={p.key}>{p.name} — ${p.cost[adapter]}/건</option>)}
+            </select>
           )}
         </label>
         <label className="field">
@@ -107,7 +116,7 @@ export function EngineForm({ action, engine, defaults }: {
           <span>호출당 예상 비용 (USD)</span>
           {auto !== null ? (
             <>
-              <input type="text" value={`$${auto}`} readOnly />
+              <input type="text" value={isApi || route ? `$${auto}` : "수집 안 됨"} readOnly />
               <input type="hidden" name="unit_cost_usd" value={auto} />
             </>
           ) : (
@@ -121,7 +130,9 @@ export function EngineForm({ action, engine, defaults }: {
           ? "목록에 없는 모델이라 단가를 알 수 없어 호출당 비용을 직접 입력합니다."
           : isApi
             ? `호출당 비용은 모델 단가로 자동 계산합니다 (${CALL_PROFILE[adapter]?.basis}).`
-            : `웹 화면 수집은 ${ADAPTERS[adapter]?.vendor.browser?.provider ?? "수집 대행"} 요청 단가입니다.`}
+            : route
+              ? `웹 화면 수집은 ${route.provider?.name}의 답변 1건 단가입니다.`
+              : "지금 고른 업체는 이 화면을 지원하지 않아 수집되지 않습니다. 다른 업체를 고르세요."}
         {" "}실행 전 비용 추정과 월 한도 확인에 쓰며, 실제 비용은 수집 후 응답별로 기록됩니다.
       </div>
       <div className="row">

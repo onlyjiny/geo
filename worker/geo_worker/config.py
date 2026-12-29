@@ -38,10 +38,13 @@ def refresh() -> None:
     g["PERPLEXITY_MODEL"] = env("PERPLEXITY_MODEL", "sonar")
     g["CLAUDE_ENGINE_MODEL"] = env("CLAUDE_ENGINE_MODEL", "claude-opus-5-5")
 
-    # DataForSEO (browser-surface results)
+    # Web-screen collection: default provider (engines.WEB_PROVIDERS) and provider keys
+    g["WEB_PROVIDER"] = env("WEB_PROVIDER", "honeyb")
+    g["HONEYB_API_KEY"] = env("HONEYB_API_KEY")
     g["DATAFORSEO_LOGIN"] = env("DATAFORSEO_LOGIN")
     g["DATAFORSEO_PASSWORD"] = env("DATAFORSEO_PASSWORD")
-    g["SCRAPERAPI_KEY"] = env("SCRAPERAPI_KEY")  # Perplexity web screen
+    g["SCRAPERAPI_KEY"] = env("SCRAPERAPI_KEY")
+    # Google geo-target code and language; used by DataForSEO and Honeyb
     g["DFS_LOCATION_CODE"] = int(env("DFS_LOCATION_CODE", "2410"))  # South Korea
     g["DFS_LANGUAGE_CODE"] = env("DFS_LANGUAGE_CODE", "ko")
 

@@ -10,6 +10,10 @@ class EngineResult:
     raw: dict | None = None
 
 
+class FinalError(RuntimeError):
+    """A failure that trying again will not fix (bad key, no credit, canceled, already charged)."""
+
+
 def domain_of(url: str) -> str:
     try:
         host = urlparse(url).hostname or ""

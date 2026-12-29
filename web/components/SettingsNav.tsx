@@ -7,6 +7,7 @@ const ITEMS = [
   { href: "/settings/brand", label: "브랜드 엔터티" },
   { href: "/settings/competitors", label: "경쟁사" },
   { href: "/settings/engines", label: "AI 엔진·채널" },
+  { href: "/settings/providers", label: "화면 수집 업체" },
   { href: "/settings/schedule", label: "수집 스케줄" },
   { href: "/settings/usage", label: "사용량" },
   { href: "/settings/keys", label: "API 키·수집 모드" },

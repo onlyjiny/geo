@@ -5,7 +5,7 @@
 import "./env";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { sql } from "./db";
-import { ADAPTERS } from "./engines";
+import { DEFAULT_PROVIDER, routeOf } from "./engines";
 
 export type Def = { key: string; label: string; secret: boolean; help?: string; placeholder?: string };
 
@@ -14,14 +14,17 @@ export const SECRET_DEFS: Def[] = [
   { key: "OPENAI_API_KEY", label: "OpenAI (ChatGPT API)", secret: true, help: "ChatGPT API 엔진", placeholder: "sk-..." },
   { key: "GEMINI_API_KEY", label: "Google Gemini", secret: true, help: "Gemini API 엔진", placeholder: "AIza..." },
   { key: "PERPLEXITY_API_KEY", label: "Perplexity", secret: true, help: "Perplexity API 엔진", placeholder: "pplx-..." },
-  { key: "DATAFORSEO_LOGIN", label: "DataForSEO 로그인", secret: true, help: "화면 결과 4종(ChatGPT·Gemini·AI Overviews·AI Mode) — 로그인과 비밀번호 둘 다 필요" },
-  { key: "DATAFORSEO_PASSWORD", label: "DataForSEO 비밀번호", secret: true, help: "DataForSEO API 비밀번호" },
-  { key: "SCRAPERAPI_KEY", label: "ScraperAPI", secret: true, help: "Perplexity 화면 결과" },
+  // Web-screen provider keys, entered on 화면 수집 업체 (see PROVIDERS in engines.ts)
+  { key: "HONEYB_API_KEY", label: "Honeyb 플랫폼 키", secret: true, placeholder: "hb_live_..." },
+  { key: "DATAFORSEO_LOGIN", label: "DataForSEO API 로그인", secret: true },
+  { key: "DATAFORSEO_PASSWORD", label: "DataForSEO API 비밀번호", secret: true },
+  { key: "SCRAPERAPI_KEY", label: "ScraperAPI 키", secret: true },
   { key: "GITHUB_TOKEN", label: "GitHub 토큰", secret: true, help: "배포 환경에서 '지금 실행'이 GitHub Actions 수집을 시작할 때 사용 (이 저장소만, Actions: Read and write)", placeholder: "github_pat_..." },
 ];
 
 export const PLAIN_DEFS: Def[] = [
   { key: "MOCK_MODE", label: "수집 모드", secret: false },
+  { key: "WEB_PROVIDER", label: "기본 화면 수집 업체", secret: false },
   { key: "SAMPLES", label: "반복 샘플 수", secret: false, help: "같은 질문을 엔진마다 몇 번 물을지 (1–5). 엔진별로 따로 정할 수도 있습니다" },
   { key: "CONCURRENCY", label: "동시 실행", secret: false, help: "한 번에 보내는 요청 수 (1–8)" },
   { key: "RETRIES", label: "실패 시 재시도", secret: false, help: "실패한 요청을 다시 시도하는 횟수 (0–3, 5초·15초·45초 간격)" },
@@ -37,6 +40,7 @@ export const PLAIN_DEFS: Def[] = [
 
 export const DEFAULTS: Record<string, string> = {
   MOCK_MODE: "0",
+  WEB_PROVIDER: DEFAULT_PROVIDER,
   SAMPLES: "3",
   CONCURRENCY: "4",
   RETRIES: "2",
@@ -156,21 +160,26 @@ export async function remove(k: string) {
   await sql()`delete from app_settings where key = ${k}`;
 }
 
-type EngineRow = { code: string; adapter: string | null; active: boolean };
+type EngineRow = { code: string; adapter: string | null; provider: string | null; active: boolean };
 
-/** Mirrors worker engines.available(): turned on, adapter known, credentials present (or mock mode). */
+/** Mirrors worker engines.available(): turned on, collectable with the chosen provider, credentials present (or mock mode). */
 export function engineReady(e: EngineRow, s: Record<string, string>): boolean {
   const off = s.DISABLED_ENGINES.split(",").map((x) => x.trim()).filter(Boolean);
-  const a = ADAPTERS[e.adapter ?? e.code];
-  if (!e.active || off.includes(e.code) || !a) return false;
-  return s.MOCK_MODE === "1" || a.keys.every((k) => Boolean(s[k]));
+  const route = routeOf({ adapter: e.adapter ?? e.code, provider: e.provider }, s.WEB_PROVIDER);
+  if (!e.active || off.includes(e.code) || !route) return false;
+  return s.MOCK_MODE === "1" || route.keys.every((k) => Boolean(s[k]));
 }
 
-/** Recompute engines.enabled after keys, mode or engine changes. */
+/** Recompute engines.enabled, and web-screen prices, after keys, provider, mode or engine changes. */
 export async function syncEngines() {
   const s = await effective();
-  const rows = await sql()<EngineRow[]>`select code, adapter, active from engines`;
+  const db = sql();
+  const rows = await db<EngineRow[]>`select code, adapter, provider, active from engines`;
   const on = rows.filter((e) => engineReady(e, s)).map((e) => e.code);
-  await sql()`update engines set enabled = (code = any(${on}))`;
+  await db`update engines set enabled = (code = any(${on}))`;
+  for (const e of rows) {
+    const cost = routeOf({ adapter: e.adapter ?? e.code, provider: e.provider }, s.WEB_PROVIDER)?.cost;
+    if (cost !== undefined) await db`update engines set unit_cost_usd = ${cost} where code = ${e.code} and unit_cost_usd <> ${cost}`;
+  }
   return on;
 }

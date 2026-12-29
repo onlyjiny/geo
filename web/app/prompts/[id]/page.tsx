@@ -5,6 +5,7 @@ import { Highlight, HighlightLegend } from "@/components/Highlight";
 import { RunPanel } from "@/components/RunPanel";
 import { allowed } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { providerOf } from "@/lib/engines";
 import { dt, num } from "@/lib/format";
 import type { BrandTerms } from "@/lib/matching";
 
@@ -52,7 +53,7 @@ export default async function PromptDetail({ params, searchParams }: {
         select r.id, r.engine_code, e.label, e.channel, r.sample_no, r.status, r.answer_text, r.citations, r.error,
                a.own_mentioned, a.own_position, a.own_cited, a.sentiment::float as sentiment, a.risk_level, a.risk_codes,
                a.risk_evidence, a.brands, a.analyzer, coalesce(a.products, '{}') as products, r.model,
-               r.raw->'searched' as searched, coalesce(r.raw->'queries', '[]') as queries, r.raw->>'cited_from' as cited_from
+               r.raw->'searched' as searched, coalesce(r.raw->'queries', '[]') as queries, r.raw->>'cited_from' as cited_from, r.raw->>'provider' as provider
         from responses r join engines e on e.code = r.engine_code
         left join analyses a on a.response_id = r.id
         where r.run_id = ${run.id} and r.prompt_id = ${id}
@@ -215,7 +216,7 @@ export default async function PromptDetail({ params, searchParams }: {
                   <div className="row">
                     <b>{r.label}</b>
                     <span className="badge">{r.channel === "api" ? "API" : "화면"}</span>
-                    <span className="sub">샘플 {r.sample_no}{r.model && ` · ${r.model}`}</span>
+                    <span className="sub">샘플 {r.sample_no}{r.model && ` · ${r.model}`}{r.provider && ` · ${providerOf(r.provider)?.name ?? r.provider}`}</span>
                   </div>
                   <div className="row">
                     {r.status === "error" ? (

@@ -50,26 +50,64 @@ export function unitCostFor(adapter: string, model: string | null | undefined): 
   return Math.round(usd * 1e4) / 1e4;
 }
 
+/** Web-screen providers. The admin picks a default (WEB_PROVIDER setting); an engine can use another.
+ *  cost = USD per answer for each screen (adapter) the provider offers. */
+export type Provider = {
+  key: string;
+  name: string;
+  keys: string[];
+  cost: Record<string, number>;
+  site: string;
+  billing: string;
+  note: string;
+};
+
+export const PROVIDERS: Provider[] = [
+  {
+    key: "honeyb", name: "Honeyb", keys: ["HONEYB_API_KEY"], site: "https://www.honeyb.ai/platform/api",
+    cost: {
+      chatgpt_web: 0.0011, gemini_web: 0.0011, perplexity_web: 0.0055, google_aimode_web: 0.0011, google_aio_web: 0.0025,
+      copilot_web: 0.0011, naver_briefing_web: 0.0011, naver_aimode_web: 0.0011,
+    },
+    billing: "선불, 최소 충전 $10",
+    note: "지원 엔진이 가장 많고 한국 기준으로 수집합니다. 질문을 묶어 보내므로 결과가 몇 분 뒤 한꺼번에 들어옵니다.",
+  },
+  {
+    key: "dataforseo", name: "DataForSEO", keys: ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"], site: "https://dataforseo.com",
+    cost: { chatgpt_web: 0.004, gemini_web: 0.004, google_aio_web: 0.004, google_aimode_web: 0.004 },
+    billing: "선불, 최소 충전 $50",
+    note: "한국·한국어 기준으로 수집합니다. Perplexity·Copilot·네이버는 지원하지 않습니다.",
+  },
+  {
+    key: "scraperapi", name: "ScraperAPI", keys: ["SCRAPERAPI_KEY"], site: "https://www.scraperapi.com",
+    cost: { chatgpt_web: 0.0367, gemini_web: 0.0123, perplexity_web: 0.0123, google_aimode_web: 0.0123 },
+    billing: "월 구독 $49부터",
+    note: "Google AI Mode 외에는 국가를 지정할 수 없어 한국 화면과 다를 수 있습니다. AI 수집 기능은 베타입니다.",
+  },
+];
+
+export const DEFAULT_PROVIDER = "honeyb";
+export const providerOf = (key: string | null | undefined) => PROVIDERS.find((p) => p.key === key);
+export const providersFor = (adapter: string) => PROVIDERS.filter((p) => adapter in p.cost);
+
 export type Vendor = {
   key: string;
   name: string;
   api?: { adapter: string; defaultModel: string; unitCost: number; keys: string[] };
-  browser?: { adapter: string; unitCost: number; keys: string[]; provider: string };
+  browser?: { adapter: string }; // keys and price come from the provider
   note?: string; // why a channel is missing
 };
-
-const DFS = ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"];
 
 export const VENDORS: Vendor[] = [
   {
     key: "chatgpt", name: "ChatGPT",
     api: { adapter: "chatgpt_api", defaultModel: "gpt-5-mini", unitCost: 0.015, keys: ["OPENAI_API_KEY"] },
-    browser: { adapter: "chatgpt_web", unitCost: 0.004, keys: DFS, provider: "DataForSEO" },
+    browser: { adapter: "chatgpt_web" },
   },
   {
     key: "gemini", name: "Gemini",
     api: { adapter: "gemini_api", defaultModel: "gemini-2.5-flash", unitCost: 0.005, keys: ["GEMINI_API_KEY"] },
-    browser: { adapter: "gemini_web", unitCost: 0.004, keys: DFS, provider: "DataForSEO" },
+    browser: { adapter: "gemini_web" },
   },
   {
     key: "claude", name: "Claude",
@@ -79,32 +117,52 @@ export const VENDORS: Vendor[] = [
   {
     key: "perplexity", name: "Perplexity",
     api: { adapter: "perplexity_api", defaultModel: "sonar", unitCost: 0.008, keys: ["PERPLEXITY_API_KEY"] },
-    browser: { adapter: "perplexity_web", unitCost: 0.0123, keys: ["SCRAPERAPI_KEY"], provider: "ScraperAPI" },
-    note: "웹 화면 수집에는 국가 지정 기능이 없어 한국 화면과 다를 수 있습니다.",
+    browser: { adapter: "perplexity_web" },
   },
   {
-    key: "google_aio", name: "Google AI Overviews",
-    browser: { adapter: "google_aio_web", unitCost: 0.004, keys: DFS, provider: "DataForSEO" },
+    key: "google_aio", name: "Google AI Overviews", browser: { adapter: "google_aio_web" },
     note: "공개 API가 없어 검색 결과 화면으로만 수집합니다.",
   },
   {
-    key: "google_aimode", name: "Google AI Mode",
-    browser: { adapter: "google_aimode_web", unitCost: 0.004, keys: DFS, provider: "DataForSEO" },
+    key: "google_aimode", name: "Google AI Mode", browser: { adapter: "google_aimode_web" },
     note: "공개 API가 없어 검색 결과 화면으로만 수집합니다.",
   },
   {
-    key: "copilot", name: "Microsoft Copilot",
-    note: "소비자용 Copilot은 공개 API가 없고 수집 대행도 지원하지 않아 아직 추가할 수 없습니다.",
+    key: "copilot", name: "Microsoft Copilot", browser: { adapter: "copilot_web" },
+    note: "소비자용 Copilot은 공개 API가 없어 화면으로만 수집합니다.",
+  },
+  {
+    key: "naver_briefing", name: "네이버 AI 브리핑", browser: { adapter: "naver_briefing_web" },
+    note: "공개 API가 없어 화면으로만 수집합니다. AI 브리핑이 뜨지 않는 질문은 수집 실패로 남을 수 있습니다.",
+  },
+  {
+    key: "naver_aimode", name: "네이버 AI 모드", browser: { adapter: "naver_aimode_web" },
+    note: "공개 API가 없어 화면으로만 수집합니다.",
   },
 ];
 
-export const ADAPTERS: Record<string, { vendor: Vendor; channel: Channel; keys: string[]; defaultModel?: string; unitCost: number }> =
-  Object.fromEntries(
-    VENDORS.flatMap((v) => [
-      ...(v.api ? [[v.api.adapter, { vendor: v, channel: "api" as Channel, keys: v.api.keys, defaultModel: v.api.defaultModel, unitCost: v.api.unitCost }]] : []),
-      ...(v.browser ? [[v.browser.adapter, { vendor: v, channel: "browser" as Channel, keys: v.browser.keys, unitCost: v.browser.unitCost }]] : []),
-    ]),
-  );
+export type Adapter = { vendor: Vendor; channel: Channel; keys?: string[]; defaultModel?: string; unitCost?: number };
+export const ADAPTERS: Record<string, Adapter> = Object.fromEntries(
+  VENDORS.flatMap((v): [string, Adapter][] => [
+    ...(v.api ? [[v.api.adapter, { vendor: v, channel: "api", ...v.api }] as [string, Adapter]] : []),
+    ...(v.browser ? [[v.browser.adapter, { vendor: v, channel: "browser" }] as [string, Adapter]] : []),
+  ]),
+);
+
+/** Screen names by adapter, for listing what a provider offers. */
+export const screenName = (adapter: string) => ADAPTERS[adapter]?.vendor.name ?? adapter;
+
+export type Route = { provider?: Provider; keys: string[]; cost?: number };
+/** How an engine is collected: its keys and, for web screens, the provider and its price.
+ *  null = cannot be collected (unknown adapter, or the provider does not offer this screen). */
+export function routeOf(e: { adapter: string; provider?: string | null }, defaultProvider: string): Route | null {
+  const a = ADAPTERS[e.adapter];
+  if (!a) return null;
+  if (a.channel === "api") return { keys: a.keys ?? [] };
+  const provider = providerOf(e.provider || defaultProvider || DEFAULT_PROVIDER);
+  const cost = provider?.cost[e.adapter];
+  return provider && cost !== undefined ? { provider, keys: provider.keys, cost } : null;
+}
 
 // Settings that override an adapter's default model (see worker config).
 export const MODEL_SETTING: Record<string, string> = {

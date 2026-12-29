@@ -16,15 +16,18 @@ insert into brands (project_id, name, is_own, aliases, domains) values
 on conflict (project_id, name) do nothing;
 
 insert into engines (code, label, engine, channel, unit_cost_usd, sort_order) values
- ('chatgpt_web',     'ChatGPT (화면)',            'ChatGPT',     'browser', 0.004, 10),
+ ('chatgpt_web',     'ChatGPT (화면)',            'ChatGPT',     'browser', 0.0011, 10),
  ('chatgpt_api',     'ChatGPT (API)',             'ChatGPT',     'api',     0.015, 11),
- ('google_aio_web',  'Google AI Overviews (화면)', 'Google AI Overviews', 'browser', 0.004, 20),
- ('google_aimode_web','Google AI Mode (화면)',     'Google AI Mode', 'browser', 0.004, 21),
- ('gemini_web',      'Gemini (화면)',             'Gemini',      'browser', 0.004, 30),
+ ('google_aio_web',  'Google AI Overviews (화면)', 'Google AI Overviews', 'browser', 0.0025, 20),
+ ('google_aimode_web','Google AI Mode (화면)',     'Google AI Mode', 'browser', 0.0011, 21),
+ ('gemini_web',      'Gemini (화면)',             'Gemini',      'browser', 0.0011, 30),
  ('gemini_api',      'Gemini (API)',              'Gemini',      'api',     0.005, 31),
- ('perplexity_web',  'Perplexity (화면)',         'Perplexity',  'browser', 0.0123, 39),
+ ('perplexity_web',  'Perplexity (화면)',         'Perplexity',  'browser', 0.0055, 39),
  ('perplexity_api',  'Perplexity (API)',          'Perplexity',  'api',     0.008, 40),
- ('claude_api',      'Claude (API)',              'Claude',      'api',     0.060, 50)
+ ('claude_api',      'Claude (API)',              'Claude',      'api',     0.060, 50),
+ ('copilot_web',     'Microsoft Copilot (화면)',  'Microsoft Copilot', 'browser', 0.0011, 60),
+ ('naver_briefing_web','네이버 AI 브리핑 (화면)', '네이버 AI 브리핑', 'browser', 0.0011, 70),
+ ('naver_aimode_web','네이버 AI 모드 (화면)',     '네이버 AI 모드', 'browser', 0.0011, 71)
 on conflict (code) do nothing;
 update engines set adapter = code, builtin = true where adapter is null;
 

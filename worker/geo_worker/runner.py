@@ -2,7 +2,8 @@
 import logging
 import time
 import traceback
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from threading import Event
 
 from psycopg.types.json import Jsonb
 
@@ -19,6 +20,10 @@ def sync_engines(c) -> list[str]:
     rows = c.execute("select * from engines order by sort_order").fetchall()
     on = [r["code"] for r in rows if engines.available(r)]
     c.execute("update engines set enabled = (code = any(%s))", (on,))
+    for r in rows:  # web-screen prices follow the chosen provider
+        cost = engines.web_cost(r)
+        if cost is not None and float(r["unit_cost_usd"]) != cost:
+            c.execute("update engines set unit_cost_usd = %s where code = %s", (cost, r["code"]))
     return on
 
 
@@ -54,12 +59,33 @@ def _work(engine: dict, prompt: dict, sample_no: int, brands: list[dict]):
         try:
             res = engines.collect(engine, prompt["text"], sample_no, brands)
             break
-        except Exception:
-            if attempt == tries - 1:
+        except Exception as e:
+            if attempt == tries - 1 or isinstance(e, engines.FinalError):
                 raise
             time.sleep(min(60, 5 * 3 ** attempt))  # 5s, 15s, 45s
-    an = analyzer.analyze(res.text, res.citations, brands)
-    return res, an
+    return _analyze(res, brands)
+
+
+def _analyze(res, brands: list[dict]):
+    return res, analyzer.analyze(res.text, res.citations, brands)
+
+
+def _work_batch(engine: dict, texts: list[str], brands: list[dict], stop: Event) -> dict:
+    """Collect one sample of every prompt at once; prompts that failed are asked again.
+    Returns prompt text -> EngineResult or the exception it ended with."""
+    out: dict = {}
+    left = list(dict.fromkeys(texts))
+    for attempt in range(max(0, config.RETRIES) + 1):
+        if attempt and stop.wait(min(60, 5 * 3 ** (attempt - 1))):
+            break
+        try:
+            out.update(engines.collect_batch(engine, left, brands, stop))
+        except Exception as e:
+            out.update({t: e for t in left})
+        left = [t for t in left if isinstance(out[t], Exception) and not isinstance(out[t], engines.FinalError)]
+        if not left:
+            break
+    return out
 
 
 def process(run_id: int) -> None:
@@ -81,6 +107,10 @@ def process(run_id: int) -> None:
                 (f"{e}\n{traceback.format_exc()[-1500:]}", run_id),
             )
             raise
+
+
+def _raise(e: Exception):
+    raise e
 
 
 def _process(c, run: dict, enabled: list[str]) -> None:
@@ -112,44 +142,74 @@ def _process(c, run: dict, enabled: list[str]) -> None:
 
     done = failed = 0
     cost = 0.0
+
+    def save(code: str, p: dict, s: int, outcome) -> None:
+        """Store one answer: outcome() returns (result, analysis) or raises."""
+        nonlocal done, failed, cost
+        try:
+            res, an = outcome()
+            rid = c.execute(
+                """insert into responses (run_id, prompt_id, engine_code, sample_no, status,
+                     answer_text, citations, raw, cost_usd, model)
+                   values (%s,%s,%s,%s,'ok',%s,%s,%s,%s,%s) returning id""",
+                (run_id, p["id"], code, s, res.text, Jsonb(res.citations), Jsonb(res.raw),
+                 res.cost_usd + an.cost_usd, (res.raw or {}).get("model") or engines.model_of(eng[code])),
+            ).fetchone()["id"]
+            c.execute(
+                """insert into analyses (response_id, own_mentioned, own_position, brands, own_cited,
+                     sentiment, risk_level, risk_codes, risk_evidence, analyzer, products)
+                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (rid, an.own_mentioned, an.own_position, Jsonb(an.brands), an.own_cited, an.sentiment,
+                 an.risk_level, an.risk_codes, an.risk_evidence, an.analyzer, an.products),
+            )
+            done += 1
+            cost += res.cost_usd + an.cost_usd
+        except Exception as e:
+            failed += 1
+            log.warning("%s / prompt %s / sample %s failed: %s", code, p["id"], s, e)
+            c.execute(
+                """insert into responses (run_id, prompt_id, engine_code, sample_no, status, error, model)
+                   values (%s,%s,%s,%s,'error',%s,%s)""",
+                (run_id, p["id"], code, s, str(e)[:2000], engines.model_of(eng[code])),
+            )
+
     canceled = False
-    with ThreadPoolExecutor(max_workers=config.CONCURRENCY) as pool:
-        futures = {pool.submit(_work, eng[code], p, s, brands): (code, p, s) for code, p, s in items}
-        for fut in as_completed(futures):
-            code, p, s = futures[fut]
-            try:
-                res, an = fut.result()
-                rid = c.execute(
-                    """insert into responses (run_id, prompt_id, engine_code, sample_no, status,
-                         answer_text, citations, raw, cost_usd, model)
-                       values (%s,%s,%s,%s,'ok',%s,%s,%s,%s,%s) returning id""",
-                    (run_id, p["id"], code, s, res.text, Jsonb(res.citations), Jsonb(res.raw),
-                     res.cost_usd + an.cost_usd, (res.raw or {}).get("model") or engines.model_of(eng[code])),
-                ).fetchone()["id"]
-                c.execute(
-                    """insert into analyses (response_id, own_mentioned, own_position, brands, own_cited,
-                         sentiment, risk_level, risk_codes, risk_evidence, analyzer, products)
-                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                    (rid, an.own_mentioned, an.own_position, Jsonb(an.brands), an.own_cited, an.sentiment,
-                     an.risk_level, an.risk_codes, an.risk_evidence, an.analyzer, an.products),
-                )
-                done += 1
-                cost += res.cost_usd + an.cost_usd
-            except Exception as e:
-                failed += 1
-                log.warning("%s / prompt %s / sample %s failed: %s", code, p["id"], s, e)
-                c.execute(
-                    """insert into responses (run_id, prompt_id, engine_code, sample_no, status, error, model)
-                       values (%s,%s,%s,%s,'error',%s,%s)""",
-                    (run_id, p["id"], code, s, str(e)[:2000], engines.model_of(eng[code])),
-                )
+    stop = Event()
+    # Batches mostly wait for the provider, so they get their own threads (3: the most tasks a
+    # Honeyb account on starter credit may have open).
+    with ThreadPoolExecutor(max_workers=config.CONCURRENCY) as pool, ThreadPoolExecutor(max_workers=3) as batch_pool:
+        singles, batches = {}, {}  # future -> what it collects
+        rounds: dict[tuple[str, int], list[dict]] = {}
+        for code, p, s in items:
+            if engines.batched(eng[code]):
+                rounds.setdefault((code, s), []).append(p)
+            else:
+                singles[pool.submit(_work, eng[code], p, s, brands)] = (code, p, s)
+        for (code, s), ps in rounds.items():
+            batches[batch_pool.submit(_work_batch, eng[code], [p["text"] for p in ps], brands, stop)] = (code, ps, s)
+
+        while singles or batches:
+            finished, _ = wait([*singles, *batches], timeout=10, return_when=FIRST_COMPLETED)
+            for fut in finished:
+                if fut in batches:
+                    code, ps, s = batches.pop(fut)
+                    got = fut.result()
+                    for p in ps:
+                        res = got[p["text"]]
+                        if isinstance(res, Exception):
+                            save(code, p, s, lambda e=res: _raise(e))
+                        else:  # collected; analysis runs in the normal pool
+                            singles[pool.submit(_analyze, res, brands)] = (code, p, s)
+                else:
+                    save(*singles.pop(fut), fut.result)
             status = c.execute(
                 "update runs set done_count=%s, failed_count=%s, cost_usd=%s where id=%s returning status",
                 (done, failed, cost, run_id),
             ).fetchone()["status"]
             if status == "cancel_requested":
                 canceled = True
-                for f in futures:
+                stop.set()
+                for f in [*singles, *batches]:
                     f.cancel()
                 break
 

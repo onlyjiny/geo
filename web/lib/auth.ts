@@ -109,7 +109,13 @@ alter table run_metrics add column if not exists readiness_audit_id int;`;
 /** Built-in engines added after the first deploy (same row as the end of db/schema.sql). */
 const LATER_ENGINES = `
 insert into engines (code, label, engine, channel, adapter, unit_cost_usd, sort_order, builtin)
-select 'perplexity_web', 'Perplexity (화면)', 'Perplexity', 'browser', 'perplexity_web', 0.0123, 39, true
+select v.code, v.label, v.engine, 'browser', v.code, v.cost, v.sort_order, true
+from (values
+  ('perplexity_web', 'Perplexity (화면)', 'Perplexity', 0.0055, 39),
+  ('copilot_web', 'Microsoft Copilot (화면)', 'Microsoft Copilot', 0.0011, 60),
+  ('naver_briefing_web', '네이버 AI 브리핑 (화면)', '네이버 AI 브리핑', 0.0011, 70),
+  ('naver_aimode_web', '네이버 AI 모드 (화면)', '네이버 AI 모드', 0.0011, 71)
+) as v (code, label, engine, cost, sort_order)
 where exists (select 1 from engines)
 on conflict (code) do nothing
 returning code`;
@@ -143,7 +149,12 @@ export function ensureAuth(): Promise<void> {
         create index if not exists sessions_user_idx on sessions (user_id);`);
       await db.unsafe(LATER_TABLES);
       await db.unsafe(TAXONOMY_MIGRATION); // prompt classes v0.11 (only touches old values)
-      if ((await db.unsafe(LATER_ENGINES)).length) await syncEngines(); // set 수집 가능 / 키 필요
+      const added = await db.unsafe(LATER_ENGINES);
+      const [{ has }] = await db`
+        select exists (select 1 from information_schema.columns
+          where table_schema = current_schema() and table_name = 'engines' and column_name = 'provider') as has`;
+      if (!has) await db.unsafe("alter table engines add column if not exists provider text"); // per-engine web-screen provider
+      if (added.length || !has) await syncEngines(); // set 수집 가능 / 키 필요 and the provider's prices
       const [{ n }] = await db`select count(*)::int as n from users`;
       if (n === 0) {
         const hash = await hashPassword(DEFAULT_ADMIN.password);

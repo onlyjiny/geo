@@ -2,8 +2,7 @@
 
 Endpoints (docs.dataforseo.com/v3): LLM scraper for ChatGPT/Gemini, SERP for Google
 AI Overviews (organic results, item type "ai_overview") and AI Mode.
-Perplexity's web UI is collected via ScraperAPI (scraperapi.py). Claude and Copilot web UIs
-have no usable collector (Claude is covered by its API).
+Perplexity, Copilot and Naver screens are not offered here (see honeyb.py, scraperapi.py).
 """
 import httpx
 
@@ -11,7 +10,7 @@ from .. import config
 from .base import EngineResult, cite, dedupe
 
 BASE = "https://api.dataforseo.com"
-UNIT_COST = {"llm": 0.004, "serp": 0.004}
+PRICE = {"llm": 0.004, "serp": 0.004}
 
 
 def _post(path: str, keyword: str) -> dict:
@@ -47,7 +46,7 @@ def _llm(path: str, prompt: str) -> EngineResult:
     res = _post(path, prompt)
     text = res.get("markdown") or "\n".join(i.get("markdown") or "" for i in res.get("items") or [])
     cites = dedupe([cite(s.get("url"), s.get("title")) for s in res.get("sources") or []])
-    return EngineResult(text, cites, UNIT_COST["llm"], {"check_url": res.get("check_url"), "model": res.get("model")})
+    return EngineResult(text, cites, PRICE["llm"], {"check_url": res.get("check_url"), "model": res.get("model")})
 
 
 def chatgpt_web(prompt: str, model: str | None = None) -> EngineResult:  # model: fixed by the web UI
@@ -68,9 +67,9 @@ def _ai_overview(path: str, prompt: str) -> EngineResult:
         for el in item.get("items") or []:
             refs += el.get("references") or []
         cites = dedupe([cite(r.get("url"), r.get("title")) for r in refs])
-        return EngineResult(text, cites, UNIT_COST["serp"], {"check_url": res.get("check_url")})
+        return EngineResult(text, cites, PRICE["serp"], {"check_url": res.get("check_url")})
     # No AI answer shown for this query: empty answer (counts as "not mentioned").
-    return EngineResult("", [], UNIT_COST["serp"], {"check_url": res.get("check_url"), "no_ai_answer": True})
+    return EngineResult("", [], PRICE["serp"], {"check_url": res.get("check_url"), "no_ai_answer": True})
 
 
 def google_aio_web(prompt: str, model: str | None = None) -> EngineResult:  # model: fixed by the web UI
@@ -79,3 +78,16 @@ def google_aio_web(prompt: str, model: str | None = None) -> EngineResult:  # mo
 
 def google_aimode_web(prompt: str, model: str | None = None) -> EngineResult:  # model: fixed by the web UI
     return _ai_overview("/v3/serp/google/ai_mode/live/advanced", prompt)
+
+
+_COLLECT = {
+    "chatgpt_web": chatgpt_web,
+    "gemini_web": gemini_web,
+    "google_aio_web": google_aio_web,
+    "google_aimode_web": google_aimode_web,
+}
+UNIT_COST = {a: PRICE["llm" if a in ("chatgpt_web", "gemini_web") else "serp"] for a in _COLLECT}
+
+
+def collect(adapter: str, prompt: str) -> EngineResult:
+    return _COLLECT[adapter](prompt)

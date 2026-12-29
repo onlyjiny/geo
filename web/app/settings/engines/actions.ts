@@ -5,26 +5,29 @@ import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { currentUser, requirePerm } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { ADAPTERS, CHANNEL_LABEL, unitCostFor, VENDORS, type Channel } from "@/lib/engines";
-import { syncEngines } from "@/lib/settings";
+import { ADAPTERS, CHANNEL_LABEL, providerOf, routeOf, unitCostFor, VENDORS, type Channel } from "@/lib/engines";
+import { effective, syncEngines } from "@/lib/settings";
 
 function back(path: string, msg: string): never {
   revalidatePath("/", "layout");
   redirect(`${path}?msg=${encodeURIComponent(msg)}`);
 }
 
-function common(form: FormData, path: string, adapter: string) {
+async function common(form: FormData, path: string, adapter: string) {
+  const web = ADAPTERS[adapter]?.channel === "browser";
+  const provider = web ? String(form.get("provider") ?? "").trim() || null : null; // null = the default provider
+  if (provider && !(adapter in (providerOf(provider)?.cost ?? {}))) back(path, "고른 수집 업체는 이 엔진의 화면을 지원하지 않습니다.");
   const label = String(form.get("label") ?? "").trim();
   const model = String(form.get("model") ?? "").trim() || null;
   const samplesRaw = String(form.get("samples") ?? "").trim();
   const samples = samplesRaw ? Number(samplesRaw) : null;
   // Listed models and web-screen collection have a known price; the form value is used otherwise.
-  const known = ADAPTERS[adapter]?.channel === "browser" ? ADAPTERS[adapter].unitCost : unitCostFor(adapter, model);
+  const known = web ? routeOf({ adapter, provider }, (await effective()).WEB_PROVIDER)?.cost ?? 0 : unitCostFor(adapter, model);
   const unit = known ?? Number(form.get("unit_cost_usd") ?? 0);
   if (samples !== null && !(Number.isInteger(samples) && samples >= 1 && samples <= 5)) back(path, "반복 횟수는 1–5 사이이거나 비워 두세요.");
   if (!(unit >= 0 && unit < 10)) back(path, "호출당 예상 비용은 0–10 사이 숫자입니다.");
   if (model && !/^[\w.:\-/]+$/.test(model)) back(path, "모델 이름에는 영문, 숫자, . - _ : / 만 쓸 수 있습니다.");
-  return { label, model, samples, unit };
+  return { label, model, samples, unit, provider };
 }
 
 /** Add an engine: pick a vendor and a channel; the adapter decides how it is collected. */
@@ -35,7 +38,7 @@ export async function createEngine(form: FormData) {
   const channel = form.get("channel") as Channel;
   const spec = vendor && (channel === "api" ? vendor.api : channel === "browser" ? vendor.browser : undefined);
   if (!vendor || !spec) back(path, "엔진과 수집 방식을 고르세요. 지원하지 않는 조합입니다.");
-  const c = common(form, path, spec.adapter);
+  const c = await common(form, path, spec.adapter);
   const model = channel === "api" ? c.model : null;
   const label = c.label || `${vendor.name} (${CHANNEL_LABEL[channel]}${model ? ` · ${model}` : ""})`;
   const db = sql();
@@ -45,15 +48,16 @@ export async function createEngine(form: FormData) {
   const [dupe] = await db`select code from engines where label = ${label}`;
   if (dupe) back(path, `'${label}' 이름의 엔진이 이미 있습니다. 표시 이름을 바꾸세요.`);
   await db`
-    insert into engines (code, label, engine, channel, adapter, model, samples, unit_cost_usd, sort_order, active, builtin)
-    values (${code}, ${label}, ${vendor.name}, ${channel}, ${spec.adapter}, ${model}, ${c.samples}, ${c.unit}, ${m + 1}, true, false)
+    insert into engines (code, label, engine, channel, adapter, model, provider, samples, unit_cost_usd, sort_order, active, builtin)
+    values (${code}, ${label}, ${vendor.name}, ${channel}, ${spec.adapter}, ${model}, ${c.provider}, ${c.samples}, ${c.unit}, ${m + 1}, true, false)
     on conflict (code) do nothing`;
   const by = await currentUser();
-  await audit(by, "engine.create", { code, label, adapter: spec.adapter, model });
+  await audit(by, "engine.create", { code, label, adapter: spec.adapter, model, provider: c.provider });
   const on = await syncEngines();
+  const route = routeOf({ adapter: spec.adapter, provider: c.provider }, (await effective()).WEB_PROVIDER);
   back("/settings/engines", on.includes(code)
     ? `'${label}'을(를) 추가했습니다.`
-    : `'${label}'을(를) 추가했습니다. ${ADAPTERS[spec.adapter].keys.join(", ")} 키를 넣으면 수집됩니다.`);
+    : `'${label}'을(를) 추가했습니다. ${route ? `${route.keys.join(", ")} 키를 넣으면 수집됩니다.` : "기본 수집 업체가 이 화면을 지원하지 않으니 엔진 편집에서 업체를 고르세요."}`);
 }
 
 export async function updateEngine(form: FormData) {
@@ -62,15 +66,16 @@ export async function updateEngine(form: FormData) {
   const path = `/settings/engines/${code}`;
   const [e] = await sql()`select * from engines where code = ${code}`;
   if (!e) back("/settings/engines", "엔진을 찾을 수 없습니다.");
-  const c = common(form, path, e.adapter);
+  const c = await common(form, path, e.adapter);
   if (!c.label) back(path, "표시 이름을 입력하세요.");
   const [dupe] = await sql()`select code from engines where label = ${c.label} and code <> ${code}`;
   if (dupe) back(path, `'${c.label}' 이름의 엔진이 이미 있습니다.`);
   await sql()`
-    update engines set label = ${c.label}, model = ${e.channel === "api" ? c.model : null},
+    update engines set label = ${c.label}, model = ${e.channel === "api" ? c.model : null}, provider = ${c.provider},
       samples = ${c.samples}, unit_cost_usd = ${c.unit}
     where code = ${code}`;
-  await audit(await currentUser(), "engine.update", { code, label: c.label, model: c.model, samples: c.samples });
+  await syncEngines(); // the provider may lack its key
+  await audit(await currentUser(), "engine.update", { code, label: c.label, model: c.model, provider: c.provider, samples: c.samples });
   back("/settings/engines", "저장했습니다.");
 }
 
