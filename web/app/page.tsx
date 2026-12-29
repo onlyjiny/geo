@@ -3,6 +3,8 @@ import { FilterBar } from "@/components/FilterBar";
 import { RunPanel } from "@/components/RunPanel";
 import { allowed } from "@/lib/auth";
 import { CellBar, Earned, Gauge, HBars, Tile } from "@/components/Charts";
+import { AREA, gradeColor } from "@/lib/chart";
+import { brandPalette } from "@/lib/competition";
 import { LineChart } from "@/components/LineChart";
 import { dt, grade, num, pct } from "@/lib/format";
 import {
@@ -36,6 +38,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   const trend = win.trend
     .map((r) => ({ label: `#${r.id}`, note: `공식 수집 #${r.id} · ${dt(r.finished_at)}`, m: score(pick(cells, [r.id]))! }))
     .filter((t) => t.m);
+  const palette = await brandPalette();
   const maxSov = Math.max(0.0001, ...brands.map((b) => b.sov));
   const qs = filterQS(f);
   const scope = describe(f, opts.engines);
@@ -82,22 +85,22 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
           </div>
 
           <div className="grid g3">
-            <Tile label="언급률 (중요도 가중)" value={pct(all.mention_rate)} ratio={all.mention_rate} trend={trend.map((t) => t.m.mention_rate)}
+            <Tile color={AREA.visibility} label="언급률 (중요도 가중)" value={pct(all.mention_rate)} ratio={all.mention_rate} trend={trend.map((t) => t.m.mention_rate)}
                   delta={<><Delta now={all.mention_rate * 100} before={before ? before.mention_rate * 100 : null} unit="%p" /> · 엔진 커버리지 {pct(all.engine_coverage)}</>} />
-            <Tile label="자사 도메인 인용률" value={pct(all.citation_rate)} ratio={all.citation_rate} trend={trend.map((t) => t.m.citation_rate)}
+            <Tile color={AREA.citation} label="자사 도메인 인용률" value={pct(all.citation_rate)} ratio={all.citation_rate} trend={trend.map((t) => t.m.citation_rate)}
                   delta={<><Delta now={all.citation_rate * 100} before={before ? before.citation_rate * 100 : null} unit="%p" /> · 응답 {all.n}건</>} />
-            <Tile label="SOV (위치 가중)" value={pct(all.sov)} ratio={all.sov} trend={trend.map((t) => t.m.sov)}
+            <Tile color={AREA.competitive} label="SOV (위치 가중)" value={pct(all.sov)} ratio={all.sov} trend={trend.map((t) => t.m.sov)}
                   delta={<><Delta now={all.sov * 100} before={before ? before.sov * 100 : null} unit="%p" /> · 평균 {num(all.avg_position)}위</>} />
           </div>
 
           <div className="card">
             <div className="row between"><h2>100점 중 어디서 얻고 잃었나</h2><Link href={`/score${qs}`}>산식·변동 원인</Link></div>
             <Earned parts={[
-              { label: "가시성", weight: WEIGHTS.visibility, score: all.visibility },
-              { label: "인용", weight: WEIGHTS.citation, score: all.citation },
-              { label: "경쟁력", weight: WEIGHTS.competitive, score: all.competitive },
-              { label: "인식", weight: WEIGHTS.perception, score: all.perception },
-              ...(all.readiness != null ? [{ label: "AI 준비도", weight: READINESS_WEIGHT, score: all.readiness }] : []),
+              { label: "가시성", weight: WEIGHTS.visibility, score: all.visibility, color: AREA.visibility },
+              { label: "인용", weight: WEIGHTS.citation, score: all.citation, color: AREA.citation },
+              { label: "경쟁력", weight: WEIGHTS.competitive, score: all.competitive, color: AREA.competitive },
+              { label: "인식", weight: WEIGHTS.perception, score: all.perception, color: AREA.perception },
+              ...(all.readiness != null ? [{ label: "AI 준비도", weight: READINESS_WEIGHT, score: all.readiness, color: AREA.readiness }] : []),
             ]} />
             <div className="sub" style={{ marginTop: 10 }}>
               칸 너비는 배점, 진한 부분은 얻은 점수입니다. 감성 {num(all.sentiment, 2)} · 규제 위험 표현 지수 {pct(all.risk_rate, 1)}
@@ -123,7 +126,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
                     <tr key={o.id}>
                       <td><Link href={`/prompts/${o.id}`}>{o.text}</Link></td>
                       <td>{o.product}</td>
-                      <td style={{ minWidth: 150 }}><CellBar value={o.comp / o.n} own={false} text={pct(o.comp / o.n)} tip={`답변 ${o.n}건 중 ${o.comp}건에 경쟁사 등장`} /></td>
+                      <td style={{ minWidth: 150 }}><CellBar value={o.comp / o.n} color="var(--c2)" text={pct(o.comp / o.n)} tip={`답변 ${o.n}건 중 ${o.comp}건에 경쟁사 등장`} /></td>
                       <td>{o.competitors.slice(0, 3).join(", ")}</td>
                       <td className="sub">{o.engines.join(", ")}</td>
                     </tr>
@@ -149,10 +152,10 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
                           <Link href={filterQS({ ...f, engine: e.code, channel: "" }) || "/"}>{e.label}</Link>{" "}
                           <span className="badge">{e.channel === "api" ? "API" : "화면"}</span>
                         </td>
-                        <td><CellBar value={m.geo_score / 100} text={num(m.geo_score, 0)} /></td>
+                        <td><CellBar color={gradeColor(m.geo_score)} value={m.geo_score / 100} text={num(m.geo_score, 0)} /></td>
                         <td><CellBar value={m.mention_rate} text={pct(m.mention_rate)} /></td>
-                        <td><CellBar value={m.citation_rate} text={pct(m.citation_rate)} /></td>
-                        <td><CellBar value={m.sov} text={pct(m.sov)} /></td>
+                        <td><CellBar color={AREA.citation} value={m.citation_rate} text={pct(m.citation_rate)} /></td>
+                        <td><CellBar color={AREA.competitive} value={m.sov} text={pct(m.sov)} /></td>
                       </tr>
                     );
                   })}
@@ -162,7 +165,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
             <div className="card">
               <div className="row between"><h2>경쟁사 SOV</h2><Link href="/competition">자세히</Link></div>
               <HBars max={maxSov} labelWidth={96} textWidth={48} rows={brands.map((b) => ({
-                key: b.name, label: b.is_own ? <b>{b.name}</b> : b.name, value: b.sov, own: b.is_own, text: pct(b.sov, 1),
+                key: b.name, label: b.is_own ? <b>{b.name}</b> : b.name, value: b.sov, color: palette.byName.get(b.name), text: pct(b.sov, 1),
                 tip: `SOV ${pct(b.sov, 1)} · 언급률 ${pct(b.mention_rate)} · 평균 ${num(b.avg_position)}위`,
               }))} />
             </div>

@@ -1,12 +1,11 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { inkOn, OTHER, OWN } from "@/lib/chart";
+import type { CSSProperties, ReactNode } from "react";
+import { GRADES, inkOn, OTHER, OWN } from "@/lib/chart";
 import { grade } from "@/lib/format";
 
 /* Charts drawn on the server. `data-tip` shows a tooltip on hover and focus (globals.css). */
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
-const GRADES = [[35, "D"], [50, "C"], [65, "B"], [80, "A"]] as const;
 
 /** Half-circle gauge for a 0–100 score, with the grade borders marked. */
 export function Gauge({ value, label, children }: { value: number; label: string; children?: ReactNode }) {
@@ -14,18 +13,20 @@ export function Gauge({ value, label, children }: { value: number; label: string
     const a = Math.PI * (1 - v / 100);
     return [120 + r * Math.cos(a), 112 - r * Math.sin(a)] as const;
   };
-  const arc = `M${p(0, 88).join(",")}A88,88 0 0 1 ${p(100, 88).join(",")}`;
+  const arc = (from: number, to: number) => `M${p(from, 88).join(",")}A88,88 0 0 1 ${p(to, 88).join(",")}`;
+  const v = Math.max(0, Math.min(100, value));
   return (
     <div className="gauge">
       <svg viewBox="0 0 240 124" role="img" aria-label={`${label} ${value.toFixed(0)}점, 등급 ${grade(value)}`}>
-        <path d={arc} fill="none" stroke="#dfe8ff" strokeWidth="16" />
-        {value > 0 && <path d={arc} fill="none" stroke={OWN} strokeWidth="16" pathLength={100} strokeDasharray={`${Math.min(100, value)} 200`} />}
-        {GRADES.map(([at, g]) => {
-          const [x1, y1] = p(at, 80), [x2, y2] = p(at, 96), [tx, ty] = p(at, 106);
+        {GRADES.map((g, i) => {
+          // Each grade is its own zone: solid as far as the score reaches, pale beyond it.
+          const from = g.from + (i ? 0.7 : 0), to = (GRADES[i + 1]?.from ?? 100.7) - 0.7;
+          const [tx, ty] = p((g.from + (GRADES[i + 1]?.from ?? 100)) / 2, 106);
           return (
-            <g key={g}>
-              <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#fff" strokeWidth="2" />
-              <text x={tx} y={ty + 3} fontSize="10" textAnchor="middle" fill="var(--muted)">{g}</text>
+            <g key={g.name}>
+              <path d={arc(from, to)} fill="none" stroke={g.color} strokeWidth="16" opacity=".2" />
+              {v > from && <path d={arc(from, Math.min(v, to))} fill="none" stroke={g.color} strokeWidth="16" />}
+              <text x={tx} y={ty + 3} fontSize="10" fontWeight={grade(value) === g.name ? 800 : 400} textAnchor="middle" fill={grade(value) === g.name ? "var(--text)" : "var(--muted)"}>{g.name}</text>
             </g>
           );
         })}
@@ -45,16 +46,19 @@ export function Spark({ values }: { values: number[] }) {
   const y = (v: number) => (hi === lo ? H / 2 : H - 6 - ((v - lo) / (hi - lo)) * (H - 12));
   return (
     <svg width={W} height={H} aria-hidden="true">
-      <polyline points={values.map((v, i) => `${x(i)},${y(v)}`).join(" ")} fill="none" stroke="#9db6f5" strokeWidth="2" strokeLinejoin="round" />
-      <circle cx={x(values.length - 1)} cy={y(values.at(-1)!)} r="4" fill={OWN} stroke="#fff" strokeWidth="2" />
+      <polyline points={values.map((v, i) => `${x(i)},${y(v)}`).join(" ")} fill="none" stroke="var(--tone, var(--c1))" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" opacity=".55" />
+      <circle cx={x(values.length - 1)} cy={y(values.at(-1)!)} r="4" fill="var(--tone, var(--c1))" stroke="#fff" strokeWidth="2" />
     </svg>
   );
 }
 
+/** Style for a `tinted` card. */
+export const tint = (color: string) => ({ "--tone": color }) as CSSProperties;
+
 /** Number tile with its trend and an optional bar on a 0–100% scale. */
-export function Tile({ label, value, delta, trend, ratio }: { label: ReactNode; value: ReactNode; delta?: ReactNode; trend?: number[]; ratio?: number | null }) {
+export function Tile({ label, value, delta, trend, ratio, color }: { label: ReactNode; value: ReactNode; delta?: ReactNode; trend?: number[]; ratio?: number | null; color?: string }) {
   return (
-    <div className="card kpi tile">
+    <div className={`card kpi tile${color ? " tinted" : ""}`} style={color ? { "--tone": color } as CSSProperties : undefined}>
       <div className="label">{label}</div>
       <div className="row between"><div className="value">{value}</div>{trend && <Spark values={trend} />}</div>
       {ratio != null && <div className="track"><span style={{ width: `${clamp(ratio) * 100}%` }} /></div>}
@@ -89,7 +93,7 @@ export function HBars({ rows, max, labelWidth = 130, textWidth = 64 }: { rows: H
 
 /** Before → after on a shared 0–100 axis: hollow dot = previous period, filled dot = now. */
 export function Dumbbells({ rows, labelWidth = 150 }: {
-  rows: { key: string; label: ReactNode; now: number; before: number | null; text: ReactNode }[]; labelWidth?: number;
+  rows: { key: string; label: ReactNode; now: number; before: number | null; text: ReactNode; color?: string }[]; labelWidth?: number;
 }) {
   const cols = { gridTemplateColumns: `${labelWidth}px minmax(60px, 1fr) 110px` };
   return (
@@ -102,7 +106,7 @@ export function Dumbbells({ rows, labelWidth = 150 }: {
             <div className="db-plot" data-tip={r.before === null ? `현재 ${r.now.toFixed(1)}점 · 직전 없음` : `직전 ${b.toFixed(1)}점 → 현재 ${r.now.toFixed(1)}점`}>
               <span style={{ left: `${lo}%`, width: `${Math.abs(r.now - b)}%`, background: up ? "var(--green)" : "var(--red)" }} />
               {r.before !== null && <i className="was" style={{ left: `${b}%` }} />}
-              <i style={{ left: `${r.now}%` }} />
+              <i style={{ left: `${r.now}%`, background: r.color }} />
             </div>
             <div className="hbar-text">{r.text}</div>
           </div>
@@ -167,14 +171,14 @@ export function Legend({ items }: { items: { name: string; color: string; line?:
 }
 
 /** The GEO Score as 100 points: each block is one area's points, filled as far as we earned them. */
-export function Earned({ parts }: { parts: { label: string; weight: number; score: number }[] }) {
+export function Earned({ parts }: { parts: { label: string; weight: number; score: number; color: string }[] }) {
   const total = parts.reduce((a, p) => a + p.weight, 0);
   return (
     <div className="earned">
       {parts.map((p) => {
         const full = (p.weight / total) * 100, got = (full * p.score) / 100;
         return (
-          <div key={p.label} style={{ flexGrow: p.weight }} data-tip={`${p.label}: ${full.toFixed(0)}점 중 ${got.toFixed(1)}점 (영역 점수 ${p.score.toFixed(0)})`}>
+          <div key={p.label} style={{ flexGrow: p.weight, "--tone": p.color } as CSSProperties} data-tip={`${p.label}: ${full.toFixed(0)}점 중 ${got.toFixed(1)}점 (영역 점수 ${p.score.toFixed(0)})`}>
             <div className="earned-block"><span style={{ width: `${clamp(p.score / 100) * 100}%` }} /></div>
             <div className="earned-label">{p.label}</div>
             <div className="earned-num"><b>{got.toFixed(1)}</b> / {full.toFixed(0)}</div>
@@ -186,10 +190,10 @@ export function Earned({ parts }: { parts: { label: string; weight: number; scor
 }
 
 /** A percentage with its bar, for a table cell. */
-export function CellBar({ value, text, own = true, tip }: { value: number; text: ReactNode; own?: boolean; tip?: string }) {
+export function CellBar({ value, text, own = true, tip, color }: { value: number; text: ReactNode; own?: boolean; tip?: string; color?: string }) {
   return (
     <div className="cellbar" data-tip={tip}>
-      <span>{text}</span><div><i style={{ width: `${clamp(value) * 100}%`, background: own ? OWN : OTHER }} /></div>
+      <span>{text}</span><div><i style={{ width: `${clamp(value) * 100}%`, background: color ?? (own ? OWN : OTHER) }} /></div>
     </div>
   );
 }

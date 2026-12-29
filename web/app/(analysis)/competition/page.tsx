@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
-import { HBars, Legend, Split, TableView, Tile } from "@/components/Charts";
+import { HBars, Legend, Split, TableView, Tile, tint } from "@/components/Charts";
 import { LineChart } from "@/components/LineChart";
 import { Bar } from "@/components/Trend";
-import { brandColors, OTHER } from "@/lib/chart";
-import { competitionCells, movers, shares, shareTrend, total, type Share } from "@/lib/competition";
+import { AREA, OTHER } from "@/lib/chart";
+import { brandPalette, competitionCells, movers, shares, shareTrend, total, type Share } from "@/lib/competition";
 import { sql } from "@/lib/db";
 import { num, pct } from "@/lib/format";
 import { describe, filterOptions, filterQS, ids, parseFilters, PERIODS, runWindow, where } from "@/lib/metrics";
@@ -54,8 +54,8 @@ export default async function Competition({ searchParams }: { searchParams: SP }
   if (!win.current.length) return head;
 
   const runIds = ids(win.current);
-  const [cur, prev, trend] = await Promise.all([
-    competitionCells(runIds, f), competitionCells(ids(win.previous), f), shareTrend(ids(win.trend), f),
+  const [cur, prev, trend, palette] = await Promise.all([
+    competitionCells(runIds, f), competitionCells(ids(win.previous), f), shareTrend(ids(win.trend), f), brandPalette(),
   ]);
   const answers = total(cur.answers);
   if (answers === 0) return <>{head}<div className="card">선택한 조건에 맞는 응답이 없습니다.</div></>;
@@ -74,8 +74,7 @@ export default async function Competition({ searchParams }: { searchParams: SP }
   const leader = ranked[0];
   const ownRank = own ? rankOf(ranked, own.brand_id) : null;
   const ownRankPrev = own && hasPrev ? rankOf(prevRanked, own.brand_id) : null;
-  const colors = brandColors(rows);
-  const color = (id: number) => colors.get(id) ?? OTHER;
+  const color = (id: number) => palette.byId.get(id) ?? OTHER;
   const byId = [...rows].sort((a, b) => Number(b.is_own) - Number(a.is_own) || a.brand_id - b.brand_id); // fixed order for legends
   // Trend: us and the three strongest competitors; more lines would hide the story.
   const lines = [own, ...ranked.filter((r) => !r.is_own).slice(0, 3)].filter((r): r is Share => Boolean(r));
@@ -140,21 +139,21 @@ export default async function Competition({ searchParams }: { searchParams: SP }
       {head}
       <div className="stack">
         <div className="grid g4">
-          <Tile label={`자사 SOV (${basis.label})`} value={pct(val(own), 1)} trend={own ? points.map((t) => t.of(own.brand_id)[basis.key]!) : []}
+          <Tile color={AREA.competitive} label={`자사 SOV (${basis.label})`} value={pct(val(own), 1)} trend={own ? points.map((t) => t.of(own.brand_id)[basis.key]!) : []}
                 delta={hasPrev ? <Delta v={val(own) - val(ownPrev)} /> : "비교할 이전 수집 없음"} />
-          <div className="card kpi">
+          <div className="card kpi tinted" style={tint("var(--c1)")}>
             <div className="label">자사 순위</div>
             <div className="value">{ownRank ? `${ownRank}위` : "–"}<span className="muted" style={{ fontSize: 14, fontWeight: 400 }}> / {ranked.length}개 브랜드</span></div>
             <div className="delta">
               {ownRank && ownRankPrev ? (ownRank === ownRankPrev ? "변동 없음" : <Delta v={ownRankPrev - ownRank} digits={0} unit="계단" scale={1} />) : "–"}
             </div>
           </div>
-          <div className="card kpi">
+          <div className="card kpi tinted" style={tint("var(--c2)")}>
             <div className="label">1위와의 격차</div>
             <div className="value">{own && leader && leader.brand_id !== own.brand_id ? `${((val(leader) - val(own)) * 100).toFixed(1)}%p` : own ? "자사 1위" : "–"}</div>
             <div className="delta">1위 {leader?.name} {pct(val(leader), 1)}</div>
           </div>
-          <div className="card kpi">
+          <div className="card kpi tinted" style={tint("var(--c3)")}>
             <div className="label">자사 먼저 언급 비율</div>
             <div className="value">{pct(own?.first_rate)}</div>
             <div className="delta">
@@ -179,7 +178,7 @@ export default async function Competition({ searchParams }: { searchParams: SP }
             <HBars max={maxVal} labelWidth={140} textWidth={130} rows={ranked.map((b, i) => {
               const p = prevOf(b.brand_id);
               return {
-                key: b.brand_id, value: val(b), prev: p ? val(p) : null, own: b.is_own,
+                key: b.brand_id, value: val(b), prev: p ? val(p) : null, color: color(b.brand_id),
                 label: <>{i + 1}. <Link href={link(b.brand_id)}>{b.is_own ? <b>{b.name}</b> : b.name}</Link></>,
                 text: <><b>{pct(val(b), 1)}</b> {hasPrev ? (p ? <Delta v={val(b) - val(p)} /> : <span className="badge amber">신규</span>) : null}</>,
                 tip: `언급률 ${pct(b.mention_rate)} · 평균 ${num(b.avg_position)}위\n인용 ${b.cited}건${b.positive === null ? "" : ` · 긍정 ${pct(b.positive)}`}`,
@@ -275,7 +274,7 @@ export default async function Competition({ searchParams }: { searchParams: SP }
 
         <div className="card">
           <h2>상품별 Share of Voice</h2>
-          <div className="sub" style={{ marginBottom: 8 }}>상품 × 브랜드 · {basis.label} · 진할수록 높음(가장 높은 칸 기준) · 테두리는 그 상품의 1위</div>
+          <div className="sub" style={{ marginBottom: 8 }}>상품 × 브랜드 · {basis.label} · 열마다 브랜드 색, 진할수록 높음(가장 높은 칸 기준) · 테두리는 그 상품의 1위</div>
           <div style={{ overflowX: "auto" }}>
             <table className="heatmap">
               <thead>
@@ -297,7 +296,7 @@ export default async function Competition({ searchParams }: { searchParams: SP }
                           <Link
                             href={link(b.brand_id, { product: h.product })}
                             className={`hm${lead ? " lead" : ""}`}
-                            style={{ background: `rgba(31, 94, 255, ${(v / heatMax) ** 1.5 * 0.85})`, color: v / heatMax > 0.93 ? "#fff" : undefined }}
+                            style={{ background: `color-mix(in srgb, ${color(b.brand_id)} ${((v / heatMax) ** 1.5 * 70).toFixed(0)}%, #fff)` }}
                             title={`${h.product} · ${b.name}: ${pct(v, 1)} — 언급된 프롬프트 보기`}
                           >
                             {v ? pct(v) : "·"}

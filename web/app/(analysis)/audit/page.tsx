@@ -2,6 +2,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { Gauge, HBars, Split, Tile } from "@/components/Charts";
+import { AREA, OTHER } from "@/lib/chart";
 import { LineChart } from "@/components/LineChart";
 import { allowed } from "@/lib/auth";
 import { sql } from "@/lib/db";
@@ -29,11 +30,11 @@ const CHECKS: { id: string; short?: string; group: "technical" | "structured"; l
   { id: "sd_breadcrumb", short: "Breadcrumb", group: "structured", label: "BreadcrumbList" },
 ];
 const PAGE_CHECKS = CHECKS.filter((c) => !c.site);
-const SEVERITY: Record<string, { label: string; cls: string }> = {
-  critical: { label: "치명", cls: "red" },
-  high: { label: "높음", cls: "red" },
-  medium: { label: "보통", cls: "amber" },
-  low: { label: "낮음", cls: "" },
+const SEVERITY: Record<string, { label: string; cls: string; color: string }> = {
+  critical: { label: "치명", cls: "red", color: "var(--c8)" },
+  high: { label: "높음", cls: "red", color: "var(--c2)" },
+  medium: { label: "보통", cls: "amber", color: "var(--c4)" },
+  low: { label: "낮음", cls: "", color: OTHER },
 };
 const STATUS: Record<string, string> = { queued: "대기", running: "진단 중", done: "완료", failed: "실패" };
 const SOURCE: Record<string, string> = { home: "홈", cited: "AI 인용", sitemap: "사이트맵" };
@@ -126,9 +127,9 @@ export default async function AuditPage({ searchParams }: { searchParams: SP }) 
                 </div>
               </Gauge>
             </div>
-            <Tile label="기술 접근성 (준비도의 30%)" value={num(a.technical, 0)} ratio={(a.technical ?? 0) / 100}
+            <Tile color="var(--c3)" label="기술 접근성 (준비도의 30%)" value={num(a.technical, 0)} ratio={(a.technical ?? 0) / 100}
                   trend={past.map((h) => Number(h.technical ?? 0))} delta="준비도 = (0.30 × 기술 접근성 + 0.15 × 구조화 데이터) ÷ 0.45" />
-            <Tile label="구조화 데이터 (15%)" value={num(a.structured, 0)} ratio={(a.structured ?? 0) / 100} trend={past.map((h) => Number(h.structured ?? 0))} />
+            <Tile color="var(--c7)" label="구조화 데이터 (15%)" value={num(a.structured, 0)} ratio={(a.structured ?? 0) / 100} trend={past.map((h) => Number(h.structured ?? 0))} />
             <div className="card kpi">
               <div className="label">아직 진단하지 않는 항목</div>
               <div className="sub" style={{ marginTop: 6, lineHeight: 1.7 }}>
@@ -149,7 +150,7 @@ export default async function AuditPage({ searchParams }: { searchParams: SP }) 
               <>
               <div style={{ margin: "4px 0 12px" }}>
                 <HBars labelWidth={260} textWidth={56} rows={[...issues].sort((x, y) => Number(y.impact) - Number(x.impact)).slice(0, 6).map((i) => ({
-                  key: i.id, value: Number(i.impact), text: `+${num(i.impact, 1)}점`,
+                  key: i.id, value: Number(i.impact), color: SEVERITY[i.severity].color, text: `+${num(i.impact, 1)}점`,
                   label: <><span className={`badge ${SEVERITY[i.severity].cls}`}>{SEVERITY[i.severity].label}</span> {i.title}</>, tip: i.recommendation ?? undefined,
                 }))} />
                 <div className="sub" style={{ marginTop: 6 }}>고치면 많이 오르는 순서입니다.</div>
@@ -280,7 +281,7 @@ export default async function AuditPage({ searchParams }: { searchParams: SP }) 
           <h2>진단 이력</h2>
           {past.length > 1 && (
             <LineChart title="AI 준비도 추이" max={100} height={180} labels={past.map((h) => `#${h.id}`)} notes={past.map((h) => `진단 #${h.id} · ${dt(h.finished_at)}`)}
-                       series={[{ name: "AI 준비도", color: "var(--c1)", strong: true, values: past.map((h) => (h.readiness === null ? null : Number(h.readiness))) }]} />
+                       series={[{ name: "AI 준비도", color: AREA.readiness, strong: true, values: past.map((h) => (h.readiness === null ? null : Number(h.readiness))) }]} />
           )}
           <table>
             <thead>

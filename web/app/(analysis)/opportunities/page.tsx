@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { CellBar, HBars, Tile } from "@/components/Charts";
+import { brandPalette } from "@/lib/competition";
 import { pct } from "@/lib/format";
 import { describe, filterOptions, ids, opportunities, type Opportunity, parseFilters, PERIODS, runWindow } from "@/lib/metrics";
 
@@ -28,14 +29,14 @@ function Table({ list, kind }: { list: Opportunity[]; kind: "comp" | "uncited" }
             <td className="num">{o.importance.toFixed(1)}</td>
             {kind === "comp" ? (
               <>
-                <td style={{ minWidth: 150 }}><CellBar own={false} value={o.comp / o.n} text={pct(o.comp / o.n)} tip={`답변 ${o.n}건 중 ${o.comp}건`} /></td>
+                <td style={{ minWidth: 150 }}><CellBar color="var(--c2)" value={o.comp / o.n} text={pct(o.comp / o.n)} tip={`답변 ${o.n}건 중 ${o.comp}건`} /></td>
                 <td>{o.competitors.slice(0, 4).join(", ")}</td>
                 <td className="sub">{o.engines.join(", ")}</td>
               </>
             ) : (
               <>
                 <td style={{ minWidth: 150 }}><CellBar value={o.own / o.n} text={pct(o.own / o.n)} tip={`답변 ${o.n}건 중 ${o.own}건`} /></td>
-                <td style={{ minWidth: 150 }}><CellBar own={false} value={o.comp / o.n} text={pct(o.comp / o.n)} tip={`답변 ${o.n}건 중 ${o.comp}건`} /></td>
+                <td style={{ minWidth: 150 }}><CellBar color="var(--c2)" value={o.comp / o.n} text={pct(o.comp / o.n)} tip={`답변 ${o.n}건 중 ${o.comp}건`} /></td>
                 <td>{o.competitors.slice(0, 4).join(", ")}</td>
               </>
             )}
@@ -53,12 +54,12 @@ function tally(keys: string[]) {
   return [...n].sort((a, b) => b[1] - a[1]).slice(0, 8);
 }
 
-function Counts({ title, help, list }: { title: string; help: string; list: [string, number][] }) {
+function Counts({ title, help, list, color }: { title: string; help: string; list: [string, number][]; color: (key: string) => string | undefined }) {
   return (
     <div className="card">
       <h2>{title}</h2>
       <div className="sub" style={{ marginBottom: 10 }}>{help}</div>
-      <HBars labelWidth={120} textWidth={44} rows={list.map(([k, v]) => ({ key: k, label: k, value: v, text: `${v}개` }))} />
+      <HBars labelWidth={120} textWidth={44} rows={list.map(([k, v]) => ({ key: k, label: k, value: v, color: color(k), text: `${v}개` }))} />
     </div>
   );
 }
@@ -68,6 +69,7 @@ export default async function Opportunities({ searchParams }: { searchParams: SP
   const opts = await filterOptions();
   const win = await runWindow(f);
   const opp = await opportunities(ids(win.current), f);
+  const palette = await brandPalette();
   const scope = describe(f, opts.engines);
 
   return (
@@ -82,15 +84,15 @@ export default async function Opportunities({ searchParams }: { searchParams: SP
       <div className="stack">
         {win.current.length > 0 && (
           <div className="grid g2">
-            <Tile label="경쟁사만 언급되는 프롬프트" value={`${opp.competitorOnly.length}개`} delta="콘텐츠 보강이 가장 먼저 필요한 질문" />
-            <Tile label="언급되지만 인용되지 않는 프롬프트" value={`${opp.uncited.length}개`} delta="자사 페이지가 출처로 쓰이지 않은 질문" />
+            <Tile color="var(--c2)" label="경쟁사만 언급되는 프롬프트" value={`${opp.competitorOnly.length}개`} delta="콘텐츠 보강이 가장 먼저 필요한 질문" />
+            <Tile color="var(--c4)" label="언급되지만 인용되지 않는 프롬프트" value={`${opp.uncited.length}개`} delta="자사 페이지가 출처로 쓰이지 않은 질문" />
           </div>
         )}
         {opp.competitorOnly.length > 0 && (
           <div className="grid g3">
-            <Counts title="어떤 상품에서 빠졌나" help="경쟁사만 나온 프롬프트 수" list={tally(opp.competitorOnly.map((o) => o.product))} />
-            <Counts title="누가 그 자리에 있나" help="그 프롬프트에 언급된 경쟁사" list={tally(opp.competitorOnly.flatMap((o) => o.competitors))} />
-            <Counts title="어느 엔진에서 빠졌나" help="경쟁사만 나온 엔진" list={tally(opp.competitorOnly.flatMap((o) => o.engines))} />
+            <Counts title="어떤 상품에서 빠졌나" help="경쟁사만 나온 프롬프트 수" list={tally(opp.competitorOnly.map((o) => o.product))} color={() => "var(--c7)"} />
+            <Counts title="누가 그 자리에 있나" help="그 프롬프트에 언급된 경쟁사" list={tally(opp.competitorOnly.flatMap((o) => o.competitors))} color={(k) => palette.byName.get(k)} />
+            <Counts title="어느 엔진에서 빠졌나" help="경쟁사만 나온 엔진" list={tally(opp.competitorOnly.flatMap((o) => o.engines))} color={() => "var(--c3)"} />
           </div>
         )}
         <div className="card">

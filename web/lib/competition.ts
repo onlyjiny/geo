@@ -1,5 +1,6 @@
 // Competition analysis (FR-CMP-01·02·03): share of voice by mention, position and citation,
 // product × brand heatmap, and the main changes against the previous period.
+import { brandColors, OTHER } from "./chart";
 import { sql } from "./db";
 import { type Filters, PROJECT_ID, where } from "./metrics";
 import { BRAND_SQL } from "./taxonomy";
@@ -226,4 +227,11 @@ export async function shareTrend(runIds: number[], f: Filters) {
     };
     return { run, of };
   });
+}
+
+/** Brand colors by id and by name, from all brands so that a filter never repaints them. */
+export async function brandPalette() {
+  const rows = await sql()`select id as brand_id, name, is_own from brands where project_id = ${PROJECT_ID}`;
+  const byId = brandColors(rows as unknown as { brand_id: number; is_own: boolean }[]);
+  return { byId, byName: new Map(rows.map((r) => [r.name as string, byId.get(r.brand_id) ?? OTHER])) };
 }

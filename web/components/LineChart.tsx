@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { type Fmt, show } from "@/lib/chart";
 
 export type Series = { name: string; color: string; values: (number | null)[]; strong?: boolean };
@@ -17,6 +17,7 @@ export function LineChart({ series, labels, notes, fmt = "num", max, refs = [], 
   title: string; // for screen readers
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const gid = useId();
   const [W, setW] = useState(640);
   const [at, setAt] = useState<number | null>(null);
   useEffect(() => {
@@ -53,6 +54,11 @@ export function LineChart({ series, labels, notes, fmt = "num", max, refs = [], 
              const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
              if (step) { e.preventDefault(); setAt((a) => Math.min(n - 1, Math.max(0, (a ?? (step > 0 ? -1 : n)) + step))); }
            }}>
+        {main && (
+          <defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={main.color} stopOpacity=".28" /><stop offset="1" stopColor={main.color} stopOpacity=".02" />
+          </linearGradient></defs>
+        )}
         {[0, 0.25, 0.5, 0.75, 1].map((g) => (
           <g key={g}>
             <line x1={L} x2={W - R} y1={y(g * top)} y2={y(g * top)} stroke={g ? "#e7e7e7" : "#c2c2c2"} />
@@ -70,7 +76,7 @@ export function LineChart({ series, labels, notes, fmt = "num", max, refs = [], 
         ))}
         {at !== null && <line x1={x(at)} x2={x(at)} y1={T} y2={H - B} stroke="#8d95a3" />}
         {main && n > 1 && main.values.every((v) => v !== null) && (
-          <path d={`${path(main.values)}L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z`} fill={main.color} opacity=".08" />
+          <path d={`${path(main.values)}L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z`} fill={`url(#${gid})`} />
         )}
         {back.map((s) => (
           <g key={s.name}>

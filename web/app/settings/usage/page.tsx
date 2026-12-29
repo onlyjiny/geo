@@ -1,4 +1,4 @@
-import { Legend, Split, TableView } from "@/components/Charts";
+import { Legend, Split, TableView, tint } from "@/components/Charts";
 import { LineChart } from "@/components/LineChart";
 import { Guard } from "@/components/ReadOnly";
 import Link from "next/link";
@@ -68,7 +68,7 @@ export default async function Usage({ searchParams }: { searchParams: Promise<{ 
       {s.MOCK_MODE === "1" && <div className="notice">지금은 목업 모드라 수집 건수만 늘고 비용은 $0으로 기록됩니다.</div>}
 
       <div className="grid g4">
-        <div className="card kpi">
+        <div className="card kpi tinted" style={tint("var(--c1)")}>
           <div className="label">이번 달 수집 응답</div>
           <div className="value">{cur.n.toLocaleString()}</div>
           <div className="delta">
@@ -76,17 +76,17 @@ export default async function Usage({ searchParams }: { searchParams: Promise<{ 
             {cur.failed > 0 && ` · 실패 ${cur.failed.toLocaleString()}건`}
           </div>
         </div>
-        <div className="card kpi">
+        <div className="card kpi tinted" style={tint("var(--c7)")}>
           <div className="label">API 호출 비용</div>
           <div className="value">{usd(cur.cost)}</div>
           <div className="delta">{budget ? `월 한도 $${budget}의 ${pct(costRatio)}` : "월 한도 없음"}</div>
         </div>
-        <div className="card kpi">
+        <div className="card kpi tinted" style={tint("var(--c3)")}>
           <div className="label">수집 소요 시간</div>
           <div className="value">{time.secs < 60 ? `${Math.round(time.secs)}초` : `${Math.round(time.secs / 60).toLocaleString()}분`}</div>
           <div className="delta">이번 달 실행 {time.runs}회</div>
         </div>
-        <div className="card kpi">
+        <div className="card kpi tinted" style={tint("var(--c4)")}>
           <div className="label">원문 보관</div>
           <div className="value">{mb(size.answers).toFixed(1)}MB</div>
           <div className="delta">DB 전체 {mb(size.bytes).toFixed(0)}MB / {STORAGE_LIMIT_MB}MB</div>
@@ -160,7 +160,7 @@ export default async function Usage({ searchParams }: { searchParams: Promise<{ 
                            series={[{ name: "응답", color: "var(--c1)", strong: true, values: trend.map((t) => t.n) }]} />
                 <div className="section-label" style={{ marginTop: 12 }}>API 비용</div>
                 <LineChart title="월별 API 비용" fmt="usd" height={160} labels={trend.map((t) => t.m)} refs={budget && Math.max(...trend.map((t) => t.cost)) > budget * 0.5 ? [{ at: budget, label: `월 한도 $${budget}` }] : []}
-                           series={[{ name: "비용", color: "var(--c1)", strong: true, values: trend.map((t) => t.cost) }]} />
+                           series={[{ name: "비용", color: "var(--c7)", strong: true, values: trend.map((t) => t.cost) }]} />
               </>
             )}
             <TableView><table>

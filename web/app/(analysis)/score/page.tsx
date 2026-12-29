@@ -2,6 +2,7 @@ import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { Diverging, Dumbbells, Earned, Gauge, HBars, Legend, TableView, Tile } from "@/components/Charts";
 import { Bar } from "@/components/Trend";
+import { AREA, gradeColor, GRADES } from "@/lib/chart";
 import { grade, num, pct } from "@/lib/format";
 import {
   type Agg, aggregates, confidence, describe, filterOptions, ids, type Metrics, type Part, parseFilters,
@@ -120,10 +121,10 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
             <div className="card">
               <h2>영역별 변화</h2>
               <Dumbbells labelWidth={86} rows={[
-                ...PARTS.map((p) => ({ key: p.key as string, label: p.label, now: m[p.key], before: prev ? prev[p.key] : null })),
-                ...(m.readiness !== null ? [{ key: "readiness", label: "AI 준비도", now: m.readiness, before: prev?.readiness ?? null }] : []),
+                ...PARTS.map((p) => ({ key: p.key as string, label: p.label, now: m[p.key], before: prev ? prev[p.key] : null, color: AREA[p.key] as string })),
+                ...(m.readiness !== null ? [{ key: "readiness", label: "AI 준비도", now: m.readiness, before: prev?.readiness ?? null, color: AREA.readiness }] : []),
               ].map((r) => ({ ...r, text: <><b>{num(r.now, 0)}</b> <Change d={r.before === null ? null : r.now - r.before} /></> }))} />
-              {prev && <div className="sub" style={{ marginTop: 6 }}>흰 점 = 직전 기간 · 파란 점 = 현재</div>}
+              {prev && <div className="sub" style={{ marginTop: 6 }}>흰 점 = 직전 기간 · 색 점 = 현재</div>}
             </div>
             <div className="card kpi">
               <div className="label">신뢰도</div>
@@ -142,8 +143,8 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
               인식은 그 질문까지 포함한 전체 응답으로 계산합니다{m.brand ? `(${(m.n + m.brand.n).toLocaleString()}건)` : ""}.
             </div>
             <Earned parts={[
-              ...PARTS.map((p) => ({ label: p.label, weight: WEIGHTS[p.key], score: m[p.key] })),
-              ...(m.readiness !== null ? [{ label: "AI 준비도", weight: READINESS_WEIGHT, score: m.readiness }] : []),
+              ...PARTS.map((p) => ({ label: p.label, weight: WEIGHTS[p.key], score: m[p.key], color: AREA[p.key] as string })),
+              ...(m.readiness !== null ? [{ label: "AI 준비도", weight: READINESS_WEIGHT, score: m.readiness, color: AREA.readiness }] : []),
             ]} />
             <div className="sub" style={{ marginTop: 8 }}>칸 너비는 배점(100점 환산), 진한 부분은 얻은 점수입니다.</div>
             <TableView label="산식과 정확한 수치 보기"><table>
@@ -219,13 +220,13 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
                 대신 그 답변이 자사를 정확하고 우호적으로 설명하는지, 공식 사이트를 출처로 쓰는지를 따로 봅니다.
               </div>
               <div className="grid g4">
-                <Tile label="자사 언급률" value={pct(m.brand.mention_rate)} ratio={m.brand.mention_rate}
+                <Tile color={AREA.visibility} label="자사 언급률" value={pct(m.brand.mention_rate)} ratio={m.brand.mention_rate}
                       delta={<Change d={prev?.brand ? (m.brand.mention_rate - prev.brand.mention_rate) * 100 : null} unit="%p" />} />
-                <Tile label="자사 도메인 인용률" value={pct(m.brand.citation_rate)} ratio={m.brand.citation_rate}
+                <Tile color={AREA.citation} label="자사 도메인 인용률" value={pct(m.brand.citation_rate)} ratio={m.brand.citation_rate}
                       delta={<Change d={prev?.brand ? (m.brand.citation_rate - prev.brand.citation_rate) * 100 : null} unit="%p" />} />
-                <Tile label="평균 감성 (−1~1)" value={num(m.brand.sentiment, 2)} ratio={m.brand.sentiment === null ? null : (m.brand.sentiment + 1) / 2}
+                <Tile color={AREA.perception} label="평균 감성 (−1~1)" value={num(m.brand.sentiment, 2)} ratio={m.brand.sentiment === null ? null : (m.brand.sentiment + 1) / 2}
                       delta={<Change d={m.brand.sentiment !== null && prev?.brand?.sentiment != null ? m.brand.sentiment - prev.brand.sentiment : null} digits={2} />} />
-                <Tile label="위험 표현 지수" value={num(m.brand.risk_rate, 3)} ratio={m.brand.risk_rate}
+                <Tile color="var(--c2)" label="위험 표현 지수" value={num(m.brand.risk_rate, 3)} ratio={m.brand.risk_rate}
                       delta={<><Change d={prev?.brand ? m.brand.risk_rate - prev.brand.risk_rate : null} digits={3} invert /> · 낮을수록 좋음</>} />
               </div>
               <TableView><table>
@@ -257,10 +258,10 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
             <div className="card">
               <h2>입력 지표</h2>
               <HBars max={1} labelWidth={150} textWidth={104} rows={([
-                ["언급률 (중요도 가중)", m.mention_rate, prev?.mention_rate], ["엔진 커버리지", m.engine_coverage, prev?.engine_coverage],
-                ["자사 도메인 인용률", m.citation_rate, prev?.citation_rate], ["SOV (위치 가중)", m.sov, prev?.sov],
-              ] as const).map(([label, v, b]) => ({
-                key: label, label, value: v, prev: b ?? null, text: <><b>{pct(v, 1)}</b> <Change d={b == null ? null : (v - b) * 100} unit="%p" /></>,
+                ["언급률 (중요도 가중)", m.mention_rate, prev?.mention_rate, AREA.visibility], ["엔진 커버리지", m.engine_coverage, prev?.engine_coverage, AREA.visibility],
+                ["자사 도메인 인용률", m.citation_rate, prev?.citation_rate, AREA.citation], ["SOV (위치 가중)", m.sov, prev?.sov, AREA.competitive],
+              ] as const).map(([label, v, b, color]) => ({
+                key: label, color, label, value: v, prev: b ?? null, text: <><b>{pct(v, 1)}</b> <Change d={b == null ? null : (v - b) * 100} unit="%p" /></>,
                 tip: b == null ? pct(v, 1) : `직전 ${pct(b, 1)} → 현재 ${pct(v, 1)}`,
               }))} />
               <div className="sub" style={{ marginTop: 10 }}>
@@ -321,13 +322,14 @@ export default async function ScorePage({ searchParams }: { searchParams: SP }) 
 
           <div className="card">
             <h2>엔진·상품별 점수</h2>
-            {prev && <Legend items={[{ name: "현재", color: "var(--c1)" }, { name: "직전 기간", color: "#8d95a3" }]} />}
+            <Legend items={[...GRADES].reverse().map((g, i, all) => ({ name: `${g.name} 등급 ${i ? `${g.from}–${all[i - 1].from - 1}` : `${g.from} 이상`}`, color: g.color }))} />
+            {prev && <div className="sub">색 점 = 현재(등급 색) · 흰 점 = 직전 기간</div>}
             <div className="grid g2" style={{ marginTop: 10 }}>
               {(["엔진", "상품"] as const).map((dim) => (
                 <div key={dim}>
                   <div className="section-label">{dim}별</div>
                   <Dumbbells labelWidth={140} rows={rows.filter((r) => r.dim === dim).sort((a, b) => b.now - a.now).map((r) => ({
-                    key: r.name, label: r.name, now: r.now, before: r.before, text: <><b>{num(r.now, 0)}</b> <Change d={r.delta} /></>,
+                    key: r.name, label: r.name, now: r.now, before: r.before, color: gradeColor(r.now), text: <><b>{num(r.now, 0)}</b> <Change d={r.delta} /></>,
                   }))} />
                 </div>
               ))}

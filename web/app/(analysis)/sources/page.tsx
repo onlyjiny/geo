@@ -1,23 +1,20 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { CellBar, HBars, Legend, Split, TableView, Tile } from "@/components/Charts";
-import { OTHER, OWN } from "@/lib/chart";
+import { AREA, OTHER, OWN } from "@/lib/chart";
 import { pct } from "@/lib/format";
 import { describe, filterOptions, ids, parseFilters, PERIODS, runWindow } from "@/lib/metrics";
 import { SOURCE_TYPES, sourceMix, sourceStats, type SourceType } from "@/lib/sources";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 
-// Groups for the per-engine mix; nine types would be too many colors in one bar.
-const MIX: { name: string; types: SourceType[]; color: string }[] = [
-  { name: "자사", types: ["자사"], color: OWN },
-  { name: "경쟁사", types: ["경쟁사"], color: "var(--c2)" },
-  { name: "언론", types: ["언론"], color: "var(--c3)" },
-  { name: "커뮤니티·블로그", types: ["커뮤니티·블로그"], color: "var(--c4)" },
-  { name: "금융 포털·비교", types: ["금융 포털·비교"], color: "var(--c5)" },
-  { name: "그 밖", types: ["위키", "영상", "공공·협회", "기타"], color: OTHER },
-];
-const TONE: Record<string, string> = { 자사: "green", 경쟁사: "red", 언론: "blue", 공공·협회: "amber" };
+// Each source type keeps its color in every chart here.
+const COLOR: Record<SourceType, string> = {
+  자사: OWN, 경쟁사: "var(--c2)", 언론: "var(--c3)", "커뮤니티·블로그": "var(--c4)", "금융 포털·비교": "var(--c5)",
+  "공공·협회": "var(--c6)", 위키: "var(--c7)", 영상: "var(--c8)", 기타: OTHER,
+};
+const MIX = Object.keys(COLOR) as SourceType[];
+const badge = (t: SourceType) => ({ background: `color-mix(in srgb, ${COLOR[t]} 20%, #fff)`, color: "var(--text)" });
 
 export default async function Sources({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
@@ -64,19 +61,19 @@ export default async function Sources({ searchParams }: { searchParams: SP }) {
       ) : (
         <div className="stack">
           <div className="grid g4">
-            <Tile label="출처가 있는 답변" value={pct(st.citedAnswers / st.totalAnswers)} ratio={st.citedAnswers / st.totalAnswers}
+            <Tile color="var(--c7)" label="출처가 있는 답변" value={pct(st.citedAnswers / st.totalAnswers)} ratio={st.citedAnswers / st.totalAnswers}
                   delta={`${st.citedAnswers} / ${st.totalAnswers}건`} />
-            <Tile label="자사 도메인 인용 답변" value={pct(ownCited / st.totalAnswers)} ratio={ownCited / st.totalAnswers}
+            <Tile color={AREA.citation} label="자사 도메인 인용 답변" value={pct(ownCited / st.totalAnswers)} ratio={ownCited / st.totalAnswers}
                   delta={`${ownCited}건 · 자사 페이지 ${st.ownPages.length}개`} />
-            <Tile label="인용 링크" value={st.totalCitations.toLocaleString()} delta={`도메인 ${st.domains.length}개`} />
-            <Tile label="외부 권위 갭" value={gap.length} delta="경쟁사 쪽 답변에만 쓰이는 출처" />
+            <Tile color="var(--c5)" label="인용 링크" value={st.totalCitations.toLocaleString()} delta={`도메인 ${st.domains.length}개`} />
+            <Tile color="var(--c2)" label="외부 권위 갭" value={gap.length} delta="경쟁사 쪽 답변에만 쓰이는 출처" />
           </div>
 
           <div className="grid g2">
             <div className="card">
               <h2>소스 유형 분포</h2>
               <HBars max={maxType} labelWidth={120} textWidth={48} rows={byType.map((t) => ({
-                key: t.type, label: <Link href={typeHref(t.type)}>{t.type}</Link>, value: t.citations, own: t.type === "자사",
+                key: t.type, label: <Link href={typeHref(t.type)}>{t.type}</Link>, value: t.citations, color: COLOR[t.type],
                 text: pct(t.citations / st.totalCitations, 1), tip: `링크 ${t.citations.toLocaleString()}개 · 도메인 ${t.domains}개`,
               }))} />
               <div className="sub" style={{ marginTop: 8 }}>
@@ -112,7 +109,7 @@ export default async function Sources({ searchParams }: { searchParams: SP }) {
                     {gap.map((d) => (
                       <tr key={d.domain}>
                         <td>{d.domain}</td>
-                        <td><span className={`badge ${TONE[d.type] ?? ""}`}>{d.type}</span></td>
+                        <td><span className="badge" style={badge(d.type)}>{d.type}</span></td>
                         <td className="num">{d.comp_only}</td>
                         <td className="num">{d.with_own}</td>
                       </tr>
@@ -127,12 +124,12 @@ export default async function Sources({ searchParams }: { searchParams: SP }) {
           <div className="card">
             <h2>엔진별 출처 구성</h2>
             <div className="sub" style={{ marginBottom: 8 }}>엔진마다 어떤 종류의 사이트를 근거로 쓰는지 보여 줍니다 (인용 링크 기준)</div>
-            <Legend items={MIX} />
+            <Legend items={MIX.filter((t) => byType.some((b) => b.type === t)).map((t) => ({ name: t, color: COLOR[t] }))} />
             <div className="hbars" style={{ marginTop: 12 }}>
               {opts.engines.filter((e) => mix.has(e.code)).map((e) => (
                 <div key={e.code} className="hbar" style={{ gridTemplateColumns: "180px minmax(0, 1fr)" }}>
                   <div className="hbar-label">{e.label}</div>
-                  <Split parts={MIX.map((g) => ({ key: g.name, name: g.name, color: g.color, value: g.types.reduce((a, t) => a + (mix.get(e.code)!.get(t) ?? 0), 0) }))} />
+                  <Split parts={MIX.map((t) => ({ key: t, name: t, color: COLOR[t], value: mix.get(e.code)!.get(t) ?? 0 }))} />
                 </div>
               ))}
             </div>
@@ -160,8 +157,8 @@ export default async function Sources({ searchParams }: { searchParams: SP }) {
                   <tr key={d.domain}>
                     <td className="sub">{i + 1}</td>
                     <td>{d.type === "자사" ? <b>{d.domain}</b> : d.domain}</td>
-                    <td><span className={`badge ${TONE[d.type] ?? ""}`}>{d.brand ? `${d.type} · ${d.brand}` : d.type}</span></td>
-                    <td style={{ width: "28%" }}><CellBar value={d.answers / maxAnswers} own={d.type === "자사"} text={pct(d.answers / st.totalAnswers, 1)} /></td>
+                    <td><span className="badge" style={badge(d.type)}>{d.brand ? `${d.type} · ${d.brand}` : d.type}</span></td>
+                    <td style={{ width: "28%" }}><CellBar value={d.answers / maxAnswers} color={COLOR[d.type]} text={pct(d.answers / st.totalAnswers, 1)} /></td>
                     <td className="num">{d.answers}</td>
                     <td className="num">{d.citations}</td>
                     <td className="num">{d.prompts}</td>

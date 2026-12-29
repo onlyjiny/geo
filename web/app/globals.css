@@ -207,7 +207,7 @@ fieldset.readonly { border: 0; padding: 0; margin: 0; min-width: 0; }
 @media (max-width: 1280px) { .g21 { grid-template-columns: 1fr; } }
 
 /* Charts. --c1 is always our brand (or the only series); --c2… are competitors, in this fixed order. */
-:root { --c1: #1f5eff; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #008a17; --c7: #6a4ce2; }
+:root { --c1: #1f5eff; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #008a17; --c7: #6a4ce2; --c8: #ec4647; }
 [data-tip] { position: relative; }
 [data-tip]:hover::after, [data-tip]:focus-visible::after {
   content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 20;
@@ -224,9 +224,10 @@ fieldset.readonly { border: 0; padding: 0; margin: 0; min-width: 0; }
 .gauge { text-align: center; }
 .gauge svg { width: 100%; max-width: 260px; }
 .tile .value { white-space: nowrap; }
+.tinted { background: linear-gradient(135deg, color-mix(in srgb, var(--tone) 13%, #fff), #fff 75%); border-color: color-mix(in srgb, var(--tone) 25%, var(--border)); }
 .tile .track { margin: 8px 0 6px; }
-.track { height: 8px; border-radius: 999px; background: #dfe8ff; overflow: hidden; }
-.track > span { display: block; height: 100%; background: var(--c1); border-radius: 999px; }
+.track { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--tone, var(--c1)) 18%, #fff); overflow: hidden; }
+.track > span { display: block; height: 100%; background: var(--tone, var(--c1)); border-radius: 999px; }
 .hbars { display: grid; gap: 10px; }
 .hbar { display: grid; gap: 12px; align-items: center; }
 .hbar-label { font-size: 13px; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
@@ -244,8 +245,8 @@ fieldset.readonly { border: 0; padding: 0; margin: 0; min-width: 0; }
 .dumbbells { padding-right: 4px; }
 .dv-plot { height: 18px; background: linear-gradient(#c2c2c2, #c2c2c2) center / 1px 100% no-repeat; }
 .dv-plot > span { position: absolute; top: 0; bottom: 0; }
-.dv-plot > .pos { background: var(--green); border-radius: 0 4px 4px 0; }
-.dv-plot > .neg { background: var(--red); border-radius: 4px 0 0 4px; }
+.dv-plot > .pos { background: var(--c6); border-radius: 0 4px 4px 0; }
+.dv-plot > .neg { background: var(--c8); border-radius: 4px 0 0 4px; }
 .splitbar { display: flex; gap: 2px; height: 26px; min-width: 80px; }
 .splitbar > * { flex-basis: 0; min-width: 3px; border-radius: 4px; text-align: center; font-size: 12px; line-height: 26px; }
 .splitbar > a:hover { text-decoration: none; }
@@ -257,8 +258,8 @@ fieldset.readonly { border: 0; padding: 0; margin: 0; min-width: 0; }
 .legend .key i.line { width: 14px; height: 3px; }
 .earned { display: flex; gap: 4px; }
 .earned > div { flex-basis: 0; min-width: 52px; }
-.earned-block { height: 28px; border-radius: 4px; background: #dfe8ff; overflow: hidden; }
-.earned-block span { display: block; height: 100%; background: var(--c1); }
+.earned-block { height: 28px; border-radius: 6px; background: color-mix(in srgb, var(--tone) 20%, #fff); overflow: hidden; }
+.earned-block span { display: block; height: 100%; background: var(--tone); }
 .earned-label { font-size: 12px; color: var(--muted); margin-top: 6px; }
 .earned-num { font-size: 13px; color: var(--muted); }
 .earned-num b { color: var(--text); font-size: 16px; }
