@@ -44,7 +44,7 @@ db/        PostgreSQL 스키마·초기 데이터 ─ Neon 무료 플랜
 
 브랜드 엔터티의 모든 표기(국문·영문·별칭·변형)가 답변 속 언급 매칭에 쓰이고, 상품명은 자사가 언급된 답변에서 함께 나온 상품으로 기록됩니다. 한 표기는 한 브랜드에만 둘 수 있습니다. 바꾼 값은 다음 수집부터 적용되고 지난 답변은 다시 분석하지 않습니다.
 
-GEO Score는 요구사항 §4.10의 가중치를 씁니다. **브랜드 직접 질의**(자사 이름이 들어간 질문)는 자사가 당연히 언급되므로 가시성·인용·경쟁력과 SOV에서 빼고 인식(감성·위험 표현)에만 넣으며, GEO 점수 화면에 별도 지표로 보여 줍니다. **AI 준비도(20점)**는 수집 결과를 채점할 때의 최신 사이트 진단 점수를 쓰고, 진단 결과가 없던 수집은 준비도를 빼고 나머지 80점을 100점으로 환산합니다. 준비도는 지금은 기술 접근성(30%)과 구조화 데이터(15%)만으로 계산합니다(콘텐츠 적합성·신뢰 신호는 LLM 평가가 필요해 다음 단계). 핵심 세트 전체를 공식 실행한 결과만 점수·추이에 들어가고, 일부만 실행한 것은 '참고 실행'으로 저장됩니다.
+GEO Score는 요구사항 §4.10의 가중치를 쓰고, API와 화면 답변을 모두 같은 비중으로 반영합니다. 엔진 커버리지는 API와 화면을 한 엔진으로 셉니다. **브랜드 직접 질의**(자사 이름이 들어간 질문)는 자사가 당연히 언급되므로 가시성·인용·경쟁력과 SOV에서 빼고 인식(감성·위험 표현)에만 넣으며, GEO 점수 화면에 별도 지표로 보여 줍니다. **AI 준비도(20점)**는 수집 결과를 채점할 때의 최신 사이트 진단 점수를 쓰고, 진단 결과가 없던 수집은 준비도를 빼고 나머지 80점을 100점으로 환산합니다. 준비도는 지금은 기술 접근성(30%)과 구조화 데이터(15%)만으로 계산합니다(콘텐츠 적합성·신뢰 신호는 LLM 평가가 필요해 다음 단계). 핵심 세트 전체를 공식 실행한 결과만 점수·추이에 들어가고, 일부만 실행한 것은 '참고 실행'으로 저장됩니다.
 
 ### 엔진별 수집 경로
 | 코드 | 엔진 | 경로 | 필요한 값 |
@@ -53,12 +53,13 @@ GEO Score는 요구사항 §4.10의 가중치를 씁니다. **브랜드 직접 �
 | google_aio_web | Google AI Overviews | DataForSEO SERP (organic, `ai_overview`) | 〃 |
 | google_aimode_web | Google AI Mode | DataForSEO SERP (AI Mode) | 〃 |
 | gemini_web | Gemini 화면 | DataForSEO LLM Scraper | 〃 |
+| perplexity_web | Perplexity 화면 | ScraperAPI Perplexity (국가 지정 불가) | SCRAPERAPI_KEY |
 | chatgpt_api | ChatGPT API | OpenAI Responses API + 웹 검색 | OPENAI_API_KEY |
 | gemini_api | Gemini API | Gemini API + Google 검색 그라운딩 | GEMINI_API_KEY |
 | perplexity_api | Perplexity | Sonar API | PERPLEXITY_API_KEY |
 | claude_api | Claude | Messages API + 웹 검색 | ANTHROPIC_API_KEY |
 
-표의 코드는 수집기(adapter)입니다. **설정 › AI 엔진·채널**에서 같은 수집기로 모델만 다른 엔진을 더 추가할 수 있습니다(예: Claude Opus와 Sonnet 비교). 사용이 켜져 있고 키가 있는 엔진만 수집합니다. Perplexity·Claude·Copilot 화면 결과는 DataForSEO가 제공하지 않아 추가할 수 없습니다. DataForSEO에서 한국(`location_code=2410`, `ko`) 지원 여부, 특히 AI Mode는 처음 실행할 때 확인하세요. 안 되면 그 엔진의 사용을 끄세요.
+표의 코드는 수집기(adapter)입니다. **설정 › AI 엔진·채널**에서 같은 수집기로 모델만 다른 엔진을 더 추가할 수 있습니다(예: Claude Opus와 Sonnet 비교). 사용이 켜져 있고 키가 있는 엔진만 수집합니다. Claude 화면은 로그인이 필요하고 약관상 자동 접근이 제한되며, Copilot 화면은 연결한 수집 대행이 제공하지 않아 추가할 수 없습니다. DataForSEO에서 한국(`location_code=2410`, `ko`) 지원 여부, 특히 AI Mode는 처음 실행할 때 확인하세요. 안 되면 그 엔진의 사용을 끄세요.
 
 API 수집기 4개는 모두 웹 검색을 켜 두고 호출합니다. 실제 서비스처럼 검색할지는 엔진이 스스로 정하며, 검색 여부와 엔진이 쓴 검색어는 응답의 `raw.searched`·`raw.queries`에 남고 프롬프트 상세 화면에 표시됩니다(Perplexity는 검색어를 제공하지 않아 여부만 기록). 검색 없이 모델만 호출하면 학습 시점의 지식만 반영되고 인용 출처가 없어 GEO의 핵심 지표(자사 도메인 인용)를 잴 수 없기 때문입니다.
 
@@ -147,7 +148,7 @@ API 키는 배포 후 관리자 화면의 **설정 → API 키**에서 입력합
 설정 › **API 키·수집 모드**에서:
 1. **GitHub 토큰** 입력 — '지금 실행' 버튼이 GitHub Actions 수집을 시작할 때 씁니다.
    GitHub → Settings → Developer settings → Fine-grained tokens → 저장소 `onlyjiny/geo`만, 권한 **Actions: Read and write**
-2. 쓸 엔진의 **API 키** 입력 (Anthropic·OpenAI·Gemini·Perplexity·DataForSEO 중 필요한 것)
+2. 쓸 엔진의 **API 키** 입력 (Anthropic·OpenAI·Gemini·Perplexity·DataForSEO·ScraperAPI 중 필요한 것)
 3. **수집 모드**를 '실제 수집'으로 바꾸고 저장
 4. 프롬프트 상세에서 프롬프트 1개만 먼저 실행해 비용과 응답을 확인
 

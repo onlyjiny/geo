@@ -6,6 +6,9 @@ Without an audit the score uses the other four parts (80 points) rescaled to 0�
 Brand questions (prompts that name our own brand, type '브랜드 직접 질의') always mention us, so
 they are left out of visibility, citation and competition (and brand SOV) and count only for
 perception: how the answers describe us and whether they use risky wording.
+
+API and web-screen answers both count, one answer one vote. Engine coverage counts engines, not
+channels: ChatGPT is one engine, covered when either its API or its screen mentions us.
 """
 from collections import defaultdict
 
@@ -43,7 +46,7 @@ def _metrics(all_rows: list[dict], engines_total: int, readiness: float | None =
     sent = [float(r["sentiment"]) for r in all_rows if r["sentiment"] is not None]
     sentiment = sum(sent) / len(sent) if sent else None
     risk = sum(2 if r["risk_level"] == "risk" else 1 if r["risk_level"] == "caution" else 0 for r in all_rows) / len(all_rows)
-    engines_with = len({r["engine_code"] for r in rows if r["own_mentioned"]})
+    engines_with = len({r["engine"] for r in rows if r["own_mentioned"]})
     coverage = engines_with / engines_total if engines_total else 0.0
 
     visibility = 100 * (0.8 * mention + 0.2 * coverage)
@@ -63,16 +66,17 @@ def _metrics(all_rows: list[dict], engines_total: int, readiness: float | None =
 def compute(c, run_id: int, keep_readiness: bool = False) -> None:
     rows = c.execute(
         """
-        select r.engine_code, a.*, p.importance::float as importance, p.intent = any(%s) as brand_q,
+        select r.engine_code, e.engine, a.*, p.importance::float as importance, p.intent = any(%s) as brand_q,
                (select id from brands b where b.project_id = p.project_id and b.is_own limit 1) as own_brand_id
         from responses r
         join analyses a on a.response_id = r.id
         join prompts p on p.id = r.prompt_id
+        join engines e on e.code = r.engine_code
         where r.run_id = %s and r.status = 'ok'
         """,
         (list(BRAND_INTENTS), run_id),
     ).fetchall()
-    engines_total = len({r["engine_code"] for r in rows})
+    engines_total = len({r["engine"] for r in rows})
     if keep_readiness:  # rescoring an old run: keep the audit it was scored with
         old = c.execute(
             "select readiness, readiness_audit_id from run_metrics where run_id = %s and engine_code = 'all'", (run_id,)

@@ -16,6 +16,7 @@ export const SECRET_DEFS: Def[] = [
   { key: "PERPLEXITY_API_KEY", label: "Perplexity", secret: true, help: "Perplexity API 엔진", placeholder: "pplx-..." },
   { key: "DATAFORSEO_LOGIN", label: "DataForSEO 로그인", secret: true, help: "화면 결과 4종(ChatGPT·Gemini·AI Overviews·AI Mode) — 로그인과 비밀번호 둘 다 필요" },
   { key: "DATAFORSEO_PASSWORD", label: "DataForSEO 비밀번호", secret: true, help: "DataForSEO API 비밀번호" },
+  { key: "SCRAPERAPI_KEY", label: "ScraperAPI", secret: true, help: "Perplexity 화면 결과" },
   { key: "GITHUB_TOKEN", label: "GitHub 토큰", secret: true, help: "배포 환경에서 '지금 실행'이 GitHub Actions 수집을 시작할 때 사용 (이 저장소만, Actions: Read and write)", placeholder: "github_pat_..." },
 ];
 

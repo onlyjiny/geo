@@ -109,6 +109,7 @@ export const ids = (runs: RunRef[]) => runs.map((r) => r.id);
 export type Agg = {
   run_id: number;
   engine_code: string;
+  engine: string; // ChatGPT, Gemini, … (one engine may have an API and a web-screen channel)
   product: string;
   n: number;
   failed: number;
@@ -138,7 +139,7 @@ export async function aggregates(runIds: number[], f: Filters): Promise<Agg[]> {
   const rows = await sql()`
     with own as (select id from brands where project_id = ${PROJECT_ID} and is_own limit 1),
     base as (
-      select r.run_id, r.engine_code, p.product_group as product, p.importance::float as imp,
+      select r.run_id, r.engine_code, e.engine, p.product_group as product, p.importance::float as imp,
              (r.status = 'ok' and a.response_id is not null) as ok, r.status = 'error' as failed,
              a.own_mentioned, a.own_cited, a.own_position, a.sentiment::float as sentiment, a.risk_level,
              w.own_w, w.all_w, coalesce(${sql().unsafe(BRAND_SQL)}, false) as bq
@@ -153,7 +154,7 @@ export async function aggregates(runIds: number[], f: Filters): Promise<Agg[]> {
       ) w on true
       where r.run_id = any(${runIds}) ${where(f)}
     )
-    select run_id, engine_code, product,
+    select run_id, engine_code, engine, product,
       count(*) filter (where ok and not bq)::int as n,
       count(*) filter (where failed)::int as failed,
       coalesce(sum(imp) filter (where ok and not bq), 0)::float as wsum,
@@ -176,7 +177,7 @@ export async function aggregates(runIds: number[], f: Filters): Promise<Agg[]> {
       count(sentiment) filter (where ok and bq)::int as bq_sent_n,
       coalesce(sum(case risk_level when 'risk' then 2 when 'caution' then 1 else 0 end) filter (where ok and bq), 0)::float as bq_risk_sum,
       (select m.readiness::float from run_metrics m where m.run_id = base.run_id and m.engine_code = 'all') as readiness
-    from base group by run_id, engine_code, product`;
+    from base group by run_id, engine_code, engine, product`;
   return rows as unknown as Agg[];
 }
 
@@ -220,8 +221,8 @@ export function score(cells: Agg[]): Metrics | null {
   for (const c of cells) {
     runReadiness.set(c.run_id, c.readiness === null || c.readiness === undefined ? null : Number(c.readiness));
     for (const k of Object.keys(s) as (keyof typeof s)[]) s[k] += Number(c[k]);
-    if (c.n_all > 0) engines.add(c.engine_code);
-    if (c.mentioned > 0) withMention.add(c.engine_code);
+    if (c.n_all > 0) engines.add(c.engine);
+    if (c.mentioned > 0) withMention.add(c.engine);
   }
   if (s.n_all === 0) return null;
   const mention = s.wmention / (s.wsum || 1);

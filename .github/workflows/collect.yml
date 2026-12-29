@@ -36,6 +36,7 @@ jobs:
       PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
       DATAFORSEO_LOGIN: ${{ secrets.DATAFORSEO_LOGIN }}
       DATAFORSEO_PASSWORD: ${{ secrets.DATAFORSEO_PASSWORD }}
+      SCRAPERAPI_KEY: ${{ secrets.SCRAPERAPI_KEY }}
       MOCK_MODE: ${{ vars.MOCK_MODE }}
       SAMPLES: ${{ vars.SAMPLES }}
       DISABLED_ENGINES: ${{ vars.DISABLED_ENGINES }}

@@ -5,7 +5,7 @@ optional `model`. Several rows may share an adapter (e.g. two Claude models via 
 web/lib/engines.ts keeps the same catalog for the settings screen.
 """
 from .. import config
-from . import api_engines, dataforseo, mock
+from . import api_engines, dataforseo, mock, scraperapi
 from .base import searched
 
 COLLECTORS = {
@@ -15,6 +15,7 @@ COLLECTORS = {
     "google_aimode_web": dataforseo.google_aimode_web,
     "gemini_web": dataforseo.gemini_web,
     "gemini_api": api_engines.gemini_api,
+    "perplexity_web": scraperapi.perplexity_web,
     "perplexity_api": api_engines.perplexity_api,
     "claude_api": api_engines.claude_api,
 }
@@ -32,6 +33,7 @@ REQUIRES = {
     "google_aio_web": _dfs,
     "google_aimode_web": _dfs,
     "gemini_web": _dfs,
+    "perplexity_web": lambda: bool(config.SCRAPERAPI_KEY),
     "chatgpt_api": lambda: bool(config.env("OPENAI_API_KEY")),
     "gemini_api": lambda: bool(config.env("GEMINI_API_KEY")),
     "perplexity_api": lambda: bool(config.env("PERPLEXITY_API_KEY")),

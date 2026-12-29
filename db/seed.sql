@@ -22,6 +22,7 @@ insert into engines (code, label, engine, channel, unit_cost_usd, sort_order) va
  ('google_aimode_web','Google AI Mode (화면)',     'Google AI Mode', 'browser', 0.004, 21),
  ('gemini_web',      'Gemini (화면)',             'Gemini',      'browser', 0.004, 30),
  ('gemini_api',      'Gemini (API)',              'Gemini',      'api',     0.005, 31),
+ ('perplexity_web',  'Perplexity (화면)',         'Perplexity',  'browser', 0.0123, 39),
  ('perplexity_api',  'Perplexity (API)',          'Perplexity',  'api',     0.008, 40),
  ('claude_api',      'Claude (API)',              'Claude',      'api',     0.060, 50)
 on conflict (code) do nothing;

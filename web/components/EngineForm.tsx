@@ -66,7 +66,7 @@ export function EngineForm({ action, engine, defaults }: {
               </label>
               <label>
                 <input type="radio" name="channel" value="browser" checked={channel === "browser"} disabled={!vendor?.browser} onChange={() => setChannel("browser")} />
-                웹 화면 — 실제 사용자가 보는 화면 결과 (수집 대행 DataForSEO)
+                웹 화면 — 실제 사용자가 보는 화면 결과{vendor?.browser && ` (수집 대행 ${vendor.browser.provider})`}
               </label>
             </div>
             {vendor?.note && <span className="sub">{vendor.note}</span>}
@@ -121,7 +121,7 @@ export function EngineForm({ action, engine, defaults }: {
           ? "목록에 없는 모델이라 단가를 알 수 없어 호출당 비용을 직접 입력합니다."
           : isApi
             ? `호출당 비용은 모델 단가로 자동 계산합니다 (${CALL_PROFILE[adapter]?.basis}).`
-            : "웹 화면 수집은 DataForSEO 요청 단가입니다."}
+            : `웹 화면 수집은 ${ADAPTERS[adapter]?.vendor.browser?.provider ?? "수집 대행"} 요청 단가입니다.`}
         {" "}실행 전 비용 추정과 월 한도 확인에 쓰며, 실제 비용은 수집 후 응답별로 기록됩니다.
       </div>
       <div className="row">

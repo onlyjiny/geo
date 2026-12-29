@@ -54,7 +54,7 @@ export type Vendor = {
   key: string;
   name: string;
   api?: { adapter: string; defaultModel: string; unitCost: number; keys: string[] };
-  browser?: { adapter: string; unitCost: number; keys: string[] };
+  browser?: { adapter: string; unitCost: number; keys: string[]; provider: string };
   note?: string; // why a channel is missing
 };
 
@@ -64,31 +64,32 @@ export const VENDORS: Vendor[] = [
   {
     key: "chatgpt", name: "ChatGPT",
     api: { adapter: "chatgpt_api", defaultModel: "gpt-5-mini", unitCost: 0.015, keys: ["OPENAI_API_KEY"] },
-    browser: { adapter: "chatgpt_web", unitCost: 0.004, keys: DFS },
+    browser: { adapter: "chatgpt_web", unitCost: 0.004, keys: DFS, provider: "DataForSEO" },
   },
   {
     key: "gemini", name: "Gemini",
     api: { adapter: "gemini_api", defaultModel: "gemini-2.5-flash", unitCost: 0.005, keys: ["GEMINI_API_KEY"] },
-    browser: { adapter: "gemini_web", unitCost: 0.004, keys: DFS },
+    browser: { adapter: "gemini_web", unitCost: 0.004, keys: DFS, provider: "DataForSEO" },
   },
   {
     key: "claude", name: "Claude",
     api: { adapter: "claude_api", defaultModel: "claude-opus-5-5", unitCost: 0.06, keys: ["ANTHROPIC_API_KEY"] },
-    note: "Claude 웹 화면(claude.ai) 결과는 수집 대행이 지원하지 않아 API로만 수집합니다.",
+    note: "Claude 웹 화면(claude.ai)은 로그인이 필요하고 약관상 자동 수집이 제한되어 API로만 수집합니다.",
   },
   {
     key: "perplexity", name: "Perplexity",
     api: { adapter: "perplexity_api", defaultModel: "sonar", unitCost: 0.008, keys: ["PERPLEXITY_API_KEY"] },
-    note: "Perplexity 웹 화면 결과는 수집 대행(DataForSEO)이 지원하지 않아 API로만 수집합니다.",
+    browser: { adapter: "perplexity_web", unitCost: 0.0123, keys: ["SCRAPERAPI_KEY"], provider: "ScraperAPI" },
+    note: "웹 화면 수집에는 국가 지정 기능이 없어 한국 화면과 다를 수 있습니다.",
   },
   {
     key: "google_aio", name: "Google AI Overviews",
-    browser: { adapter: "google_aio_web", unitCost: 0.004, keys: DFS },
+    browser: { adapter: "google_aio_web", unitCost: 0.004, keys: DFS, provider: "DataForSEO" },
     note: "공개 API가 없어 검색 결과 화면으로만 수집합니다.",
   },
   {
     key: "google_aimode", name: "Google AI Mode",
-    browser: { adapter: "google_aimode_web", unitCost: 0.004, keys: DFS },
+    browser: { adapter: "google_aimode_web", unitCost: 0.004, keys: DFS, provider: "DataForSEO" },
     note: "공개 API가 없어 검색 결과 화면으로만 수집합니다.",
   },
   {

@@ -6,6 +6,7 @@ from . import config, db, runner, schedule, score, settings, site_audit
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines print full URLs, API keys included
     ap = argparse.ArgumentParser(prog="geo-worker")
     sub = ap.add_subparsers(dest="cmd", required=True)
     i = sub.add_parser("init-db", help="create tables and load demo seed data")
@@ -34,10 +35,12 @@ def main() -> None:
     if args.cmd == "init-db":
         with db.conn() as c:
             print("enabled engines:", runner.sync_engines(c) or "none (set API keys or MOCK_MODE=1)")
-            # v0.11: brand questions count only for perception; rescore stored history once.
-            if not c.execute("select 1 from schema_migrations where name = 'brand_questions_v0_11'").fetchone():
+            # Scoring rule changes: rescore stored history once per rule version.
+            # v0.11 brand questions count only for perception; v0.12 coverage counts engines, not channels.
+            rule = "engine_coverage_v0_12"
+            if not c.execute("select 1 from schema_migrations where name = %s", (rule,)).fetchone():
                 print("rescored runs:", score.rescore_all(c))
-                c.execute("insert into schema_migrations (name) values ('brand_questions_v0_11')")
+                c.execute("insert into schema_migrations (name) values (%s)", (rule,))
         print("database ready")
     elif args.cmd == "rescore":
         with db.conn() as c:

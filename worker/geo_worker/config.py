@@ -41,6 +41,7 @@ def refresh() -> None:
     # DataForSEO (browser-surface results)
     g["DATAFORSEO_LOGIN"] = env("DATAFORSEO_LOGIN")
     g["DATAFORSEO_PASSWORD"] = env("DATAFORSEO_PASSWORD")
+    g["SCRAPERAPI_KEY"] = env("SCRAPERAPI_KEY")  # Perplexity web screen
     g["DFS_LOCATION_CODE"] = int(env("DFS_LOCATION_CODE", "2410"))  # South Korea
     g["DFS_LANGUAGE_CODE"] = env("DFS_LANGUAGE_CODE", "ko")
 

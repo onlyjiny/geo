@@ -2,8 +2,8 @@
 
 Endpoints (docs.dataforseo.com/v3): LLM scraper for ChatGPT/Gemini, SERP for Google
 AI Overviews (organic results, item type "ai_overview") and AI Mode.
-Perplexity and Copilot web UIs are not offered by DataForSEO; they are not collected
-in the demo (Perplexity is covered by its API).
+Perplexity's web UI is collected via ScraperAPI (scraperapi.py). Claude and Copilot web UIs
+have no usable collector (Claude is covered by its API).
 """
 import httpx
 

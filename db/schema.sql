@@ -304,3 +304,9 @@ create table if not exists schema_migrations (
   name        text primary key,
   applied_at  timestamptz not null default now()
 );
+
+-- v0.12: Perplexity web screen (ScraperAPI) for databases seeded before it existed.
+insert into engines (code, label, engine, channel, adapter, unit_cost_usd, sort_order, builtin)
+select 'perplexity_web', 'Perplexity (화면)', 'Perplexity', 'browser', 'perplexity_web', 0.0123, 39, true
+where exists (select 1 from engines)
+on conflict (code) do nothing;
