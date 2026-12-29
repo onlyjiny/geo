@@ -5,6 +5,7 @@ import { cache } from "react";
 import { sql } from "./db";
 import { TAXONOMY_MIGRATION } from "./taxonomy";
 import { can, type Perm, type Role } from "./roles";
+import { syncEngines } from "./settings";
 
 const scrypt = promisify(_scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
@@ -105,6 +106,14 @@ create table if not exists audit_issues (
 alter table run_metrics add column if not exists readiness numeric;
 alter table run_metrics add column if not exists readiness_audit_id int;`;
 
+/** Built-in engines added after the first deploy (same row as the end of db/schema.sql). */
+const LATER_ENGINES = `
+insert into engines (code, label, engine, channel, adapter, unit_cost_usd, sort_order, builtin)
+select 'perplexity_web', 'Perplexity (화면)', 'Perplexity', 'browser', 'perplexity_web', 0.0123, 39, true
+where exists (select 1 from engines)
+on conflict (code) do nothing
+returning code`;
+
 export function ensureAuth(): Promise<void> {
   if (!globalThis.__authReady) {
     globalThis.__authReady = (async () => {
@@ -134,6 +143,7 @@ export function ensureAuth(): Promise<void> {
         create index if not exists sessions_user_idx on sessions (user_id);`);
       await db.unsafe(LATER_TABLES);
       await db.unsafe(TAXONOMY_MIGRATION); // prompt classes v0.11 (only touches old values)
+      if ((await db.unsafe(LATER_ENGINES)).length) await syncEngines(); // set 수집 가능 / 키 필요
       const [{ n }] = await db`select count(*)::int as n from users`;
       if (n === 0) {
         const hash = await hashPassword(DEFAULT_ADMIN.password);
