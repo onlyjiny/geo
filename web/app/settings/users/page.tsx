@@ -60,7 +60,7 @@ export default async function Users({ searchParams }: { searchParams: SP }) {
           </tbody>
         </table>
         <div className="sub" style={{ marginTop: 8 }}>
-          수집 실행자는 엔진·수집 스케줄·사용량 한도·API 키·수집 모드·경쟁사 삭제·사용자 관리를 바꿀 수 없습니다 (보기만 가능).
+          수집 실행자는 엔진·수집 스케줄·사용량 한도·API 키·수집 설정·경쟁사 삭제·사용자 관리를 바꿀 수 없습니다 (보기만 가능).
         </div>
       </div>
     </>

@@ -45,22 +45,17 @@ export async function clearSetting(form: FormData) {
   done(back, `${key} 삭제됨`);
 }
 
-/** 화면 수집 업체: save the entered keys of one provider and, unless intent is "keys", make it the default. */
+/** Choose the default web-screen provider. */
 export async function saveProvider(form: FormData) {
   await requirePerm("system.edit");
-  const back = "/settings/providers";
+  const back = "/settings/keys";
   const p = providerOf(String(form.get("provider") ?? ""));
   if (!p) done(back, "수집 업체를 고르세요.");
-  const entered = p.keys.map((k) => [k, String(form.get(k) ?? "").trim()] as const).filter(([, v]) => v);
-  if (entered.length && !canEncrypt()) done(back, "서버에 SETTINGS_SECRET이 없어 키를 저장할 수 없습니다.");
-  const makeDefault = form.get("intent") !== "keys";
-  if (!makeDefault && !entered.length) done(back, "저장할 값을 입력하세요.");
   const by = await currentUser();
-  for (const [k, v] of entered) await save(k, v, by);
-  if (makeDefault) await save("WEB_PROVIDER", p.key, by);
+  await save("WEB_PROVIDER", p.key, by);
   await syncEngines();
-  await audit(by, "settings.provider.save", { provider: p.key, default: makeDefault, keys: entered.map(([k]) => k) });
-  done(back, makeDefault ? `기본 수집 업체를 ${p.name}(으)로 저장했습니다. 다음 수집부터 적용됩니다.` : `${p.name} 접속 정보를 저장했습니다.`);
+  await audit(by, "settings.provider.save", { provider: p.key });
+  done(back, `웹 화면 수집 업체를 ${p.name}(으)로 바꿨습니다. 다음 수집부터 적용됩니다.`);
 }
 
 const RANGES: Record<string, [number, number, string]> = {

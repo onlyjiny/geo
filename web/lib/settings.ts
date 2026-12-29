@@ -14,7 +14,7 @@ export const SECRET_DEFS: Def[] = [
   { key: "OPENAI_API_KEY", label: "OpenAI (ChatGPT API)", secret: true, help: "ChatGPT API 엔진", placeholder: "sk-..." },
   { key: "GEMINI_API_KEY", label: "Google Gemini", secret: true, help: "Gemini API 엔진", placeholder: "AIza..." },
   { key: "PERPLEXITY_API_KEY", label: "Perplexity", secret: true, help: "Perplexity API 엔진", placeholder: "pplx-..." },
-  // Web-screen provider keys, entered on 화면 수집 업체 (see PROVIDERS in engines.ts)
+  // Web-screen provider keys, one set per provider (see PROVIDERS in engines.ts)
   { key: "HONEYB_API_KEY", label: "Honeyb 플랫폼 키", secret: true, placeholder: "hb_live_..." },
   { key: "DATAFORSEO_LOGIN", label: "DataForSEO API 로그인", secret: true },
   { key: "DATAFORSEO_PASSWORD", label: "DataForSEO API 비밀번호", secret: true },

@@ -1,31 +1,45 @@
 import { Guard } from "@/components/ReadOnly";
 import "@/lib/env";
-import Link from "next/link";
 import { connection } from "next/server";
 import { Flash } from "@/components/Flash";
 import { sql } from "@/lib/db";
 import { dt } from "@/lib/format";
 import { triggerMode } from "@/lib/runs";
-import { PROVIDERS } from "@/lib/engines";
-import { canEncrypt, PLAIN_DEFS, SECRET_DEFS, views } from "@/lib/settings";
-import { clearSetting, savePlain, saveSecret } from "../actions";
+import { ProviderForm } from "@/components/ProviderForm";
+import { DEFAULT_PROVIDER, providerOf, PROVIDERS } from "@/lib/engines";
+import { canEncrypt, PLAIN_DEFS, SECRET_DEFS, views, type Def } from "@/lib/settings";
+import { clearSetting, savePlain, saveProvider, saveSecret } from "../actions";
 
 const TRIGGER = {
   github: "GitHub Actions에서 실행",
   local: "이 컴퓨터에서 워커 실행 (로컬 개발)",
   none: "실행 수단 없음 — GitHub 토큰을 입력해야 '지금 실행'이 동작합니다",
 };
-const WEB_KEYS = PROVIDERS.flatMap((p) => p.keys); // entered on 화면 수집 업체
+const def = (k: string) => SECRET_DEFS.find((d) => d.key === k)!;
+/** Every key on one table, grouped by what it is for. */
+const GROUPS: { id: string; title: string; note: string; keys: Def[] }[] = [
+  { id: "api", title: "API 수집", note: "AI 회사의 공식 API로 질문합니다. 쓸 엔진의 키만 넣으면 됩니다.",
+    keys: ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "PERPLEXITY_API_KEY"].map(def) },
+  { id: "web", title: "웹 화면 수집", note: "수집 업체를 통해 실제 화면의 답변을 가져옵니다. 사용할 업체의 키만 넣으면 됩니다.",
+    keys: PROVIDERS.flatMap((p) => p.keys.map((k) => ({ ...def(k), help: `AI 화면 ${Object.keys(p.cost).length}종 수집` }))) },
+  { id: "run", title: "수집 실행", note: "배포된 사이트에서 '지금 실행' 버튼을 쓸 때 필요합니다.", keys: [def("GITHUB_TOKEN")] },
+];
 const BACK = "/settings/keys";
 
 export default async function Keys({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   await connection();
   const { msg } = await searchParams;
-  const [[{ on, total }], v, mode] = await Promise.all([
+  const [[{ on, total }], v, mode, engines] = await Promise.all([
     sql()`select count(*) filter (where enabled)::int as on, count(*)::int as total from engines`,
     views(),
     triggerMode(),
+    sql()<{ code: string; label: string; adapter: string; provider: string | null }[]>`
+      select code, label, adapter, provider from engines where channel = 'browser' and active order by sort_order`,
   ]);
+  const has = (k: string) => v[k].source !== "none" && !v[k].broken;
+  const current = providerOf(v.WEB_PROVIDER.value)?.key ?? DEFAULT_PROVIDER;
+  const ready = PROVIDERS.filter((p) => p.keys.every(has)).map((p) => p.key);
+  const using = new Set(engines.map((e) => e.provider || current)); // providers some engine collects with
   const mock = v.MOCK_MODE.value === "1";
   const plain = (k: string) => PLAIN_DEFS.find((d) => d.key === k)!;
 
@@ -59,17 +73,21 @@ export default async function Keys({ searchParams }: { searchParams: Promise<{ m
         <h2>API 키</h2>
         <p className="sub" style={{ marginTop: -6 }}>
           키는 암호화해 DB에 저장하고, 화면에는 끝 4자리만 보여 줍니다. 저장한 키가 서버 환경 변수보다 우선합니다.
-          웹 화면 수집에 쓰는 키는 <Link href="/settings/providers">화면 수집 업체</Link>에서 입력합니다.
         </p>
-        <table>
+        <table style={{ tableLayout: "fixed" }}>
           <thead><tr><th style={{ width: "28%" }}>항목</th><th style={{ width: "26%" }}>현재</th><th>새 값 입력</th></tr></thead>
-          <tbody>
-            {SECRET_DEFS.filter((d) => !WEB_KEYS.includes(d.key)).map((d) => {
+          {GROUPS.map((g) => (
+          <tbody key={g.id} id={g.id}>
+            <tr><th colSpan={3} scope="rowgroup" style={{ background: "#fafbfc", paddingTop: 14 }}>
+              <b style={{ color: "var(--text)", fontSize: 14 }}>{g.title}</b> <span className="sub">{g.note}</span>
+            </th></tr>
+            {g.keys.map((d) => {
+              const owner = PROVIDERS.find((p) => p.keys.includes(d.key));
               const s = v[d.key];
               return (
                 <tr key={d.key}>
                   <td>
-                    <div>{d.label}</div>
+                    <div>{d.label} {owner && using.has(owner.key) && <span className="badge blue">사용 중</span>}</div>
                     <div className="sub">{d.help}</div>
                   </td>
                   <td>
@@ -84,19 +102,19 @@ export default async function Keys({ searchParams }: { searchParams: Promise<{ m
                     {s.source === "none" && <span className="badge">없음</span>}
                   </td>
                   <td>
-                    <div className="row">
-                      <form action={saveSecret} className="row" style={{ flex: 1 }}>
+                    <div className="row" style={{ flexWrap: "nowrap" }}>
+                      <form action={saveSecret} className="row" style={{ flex: 1, minWidth: 0, flexWrap: "nowrap" }}>
                         <input type="hidden" name="_back" value={BACK} />
                         <input type="hidden" name="key" value={d.key} />
                         <input type="password" name="value" autoComplete="off" placeholder={d.placeholder ?? ""}
-                               disabled={!canEncrypt()} style={{ flex: 1, minWidth: 0 }} aria-label={`${d.label} 새 값`} />
-                        <button className="btn" disabled={!canEncrypt()}>저장</button>
+                               disabled={!canEncrypt()} style={{ flex: 1, minWidth: 0, width: "100%" }} aria-label={`${d.label} 새 값`} />
+                        <button className="btn" style={{ whiteSpace: "nowrap" }} disabled={!canEncrypt()}>저장</button>
                       </form>
                       {s.source === "saved" && (
                         <form action={clearSetting}>
                           <input type="hidden" name="_back" value={BACK} />
                           <input type="hidden" name="key" value={d.key} />
-                          <button className="btn danger">삭제</button>
+                          <button className="btn danger" style={{ whiteSpace: "nowrap" }}>삭제</button>
                         </form>
                       )}
                     </div>
@@ -105,8 +123,11 @@ export default async function Keys({ searchParams }: { searchParams: Promise<{ m
               );
             })}
           </tbody>
+          ))}
         </table>
       </div>
+
+      <ProviderForm key={current} action={saveProvider} current={current} ready={ready} engines={engines.map((e) => ({ ...e }))} />
 
       <form action={savePlain} className="card stack">
         <input type="hidden" name="_back" value={BACK} />

@@ -30,7 +30,7 @@ export default async function Engines({ searchParams }: { searchParams: Promise<
     if (e.enabled) return <span className="badge green">수집 가능</span>;
     const route = routeOf({ adapter: e.adapter, provider: e.provider }, s.WEB_PROVIDER);
     if (!route) return <Link href={`/settings/engines/${e.code}`}><span className="badge red" title="편집에서 다른 수집 업체를 고르세요">업체 미지원</span></Link>;
-    return <Link href={route.provider ? "/settings/providers" : "/settings/keys"}><span className="badge amber" title={route.keys.join(", ")}>키 필요</span></Link>;
+    return <Link href={route.provider ? "/settings/keys#web" : "/settings/keys#api"}><span className="badge amber" title={route.keys.join(", ")}>키 필요</span></Link>;
   };
 
   return (
@@ -85,7 +85,7 @@ export default async function Engines({ searchParams }: { searchParams: Promise<
         </div>
         <p className="sub">
           기록된 모델은 수집할 때마다 응답에 남긴 모델 버전입니다. 답변이 갑자기 바뀌었다면 모델이 바뀌었는지 먼저 확인하세요.
-          웹 화면을 수집하는 업체는 <Link href="/settings/providers">화면 수집 업체</Link>에서 바꾸고, 엔진 편집에서 엔진별로 다르게 고를 수 있습니다.
+          웹 화면을 수집하는 업체는 <Link href="/settings/keys">API 키·수집 설정</Link>에서 바꾸고, 엔진 편집에서 엔진별로 다르게 고를 수 있습니다.
           Claude 웹 화면은 약관상 자동 수집이 제한되어 API로만 수집합니다.
         </p>
       </div>
